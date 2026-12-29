@@ -1401,7 +1401,7 @@ export function formatAgentLabel(agent) {
  * @returns {string}
  */
 export function formatConversationMeta(conv) {
-  if (!conv) return '';
+  if (conv?.stepCount == null) return '';
   const main = Number(conv.stepCount || 0);
   const totalSubs = Number(conv.subagentCount || 0);
   const swarm = Number(conv.swarmCount || 0);

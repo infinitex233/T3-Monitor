@@ -9,7 +9,6 @@
  * 5. 按月细分：12 个月垂直 4 段堆叠柱状图，直观对比全年各月费用、Token 总量与缓存/思考结构。
  */
 
-import { mergeSpeedRateBins } from '../../shared/telemetry-display-rules.mjs';
 import { defineComponent } from '../core/component.js';
 import {
   h,
@@ -105,8 +104,6 @@ const CONSUMPTION_MODEL_COLUMNS = Object.freeze([
   { key: 'tokens', i18nKey: 'cons.colTokens', className: 'is-num', defaultSortDir: 'desc' },
   { key: 'cost', i18nKey: 'cons.colCost', className: 'is-num', defaultSortDir: 'desc' },
   { key: 'cache', i18nKey: 'cons.colCache', className: 'is-num', defaultSortDir: 'desc' },
-  { key: 'speed', i18nKey: 'cons.colSpeed', className: 'is-num', defaultSortDir: 'desc' },
-  { key: 'ttft', i18nKey: 'cons.colTtft', className: 'is-num', defaultSortDir: 'desc' },
   { key: 'calls', i18nKey: 'cons.colCalls', className: 'is-num', defaultSortDir: 'desc' },
 ]);
 
@@ -301,7 +298,7 @@ export const ConsumptionView = defineComponent({
     ]);
     const heroCostUsd = h('strong', { className: 'cons-hero-cost text-mono', text: '$0.00' });
     const cacheHitPctEl = h('strong', { className: 'cons-hero-cache text-mono', text: '0%' });
-    const heroAvgSpeedEl = h('strong', { className: 'cons-hero-speed text-mono', text: '--' });
+    const heroCallsEl = h('strong', { className: 'cons-hero-speed text-mono', text: '--' });
 
     const overviewSegBar = createFourSegmentBar();
     function getExportTelemetry() {
@@ -354,7 +351,7 @@ export const ConsumptionView = defineComponent({
     const totalTokensLabel = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);', text: t('cons.totalTokens') });
     const estCostLabel = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);', text: t('cons.estCost') });
     const cacheHitRateLabel = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);', text: t('cons.cacheHitRate') });
-    const avgSpeedLabel = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);', text: t('cons.avgOutputSpeed') });
+    const callsLabel = h('span', { className: 'text-muted', style: 'font-size: var(--fs-md);', text: t('cons.colCalls') });
 
     const unifiedMatrixEl = h('div', { className: 'cons-box cons-unified-matrix' }, [
       h('div', { className: 'cons-split-4' }, [
@@ -371,8 +368,8 @@ export const ConsumptionView = defineComponent({
           h('div', { className: 'cons-baseline' }, [cacheHitPctEl]),
         ]),
         h('div', { className: 'cons-col is-bordered-col' }, [
-          avgSpeedLabel,
-          h('div', { className: 'cons-baseline' }, [heroAvgSpeedEl]),
+          callsLabel,
+          h('div', { className: 'cons-baseline' }, [heroCallsEl]),
         ]),
       ]),
     ]);
@@ -447,48 +444,6 @@ export const ConsumptionView = defineComponent({
     ]);
 
     // --- Section 3: Magpie 风格模型用量表格（按 Token 降序，单行清晰展示全部关键指标） ---
-    function formatModelSpeedCell(tps) {
-      const n = Number(tps);
-      if (!Number.isFinite(n) || n <= 0) return '--';
-      return n >= 100 ? `${Math.round(n)} tok/s` : `${n.toFixed(1)} tok/s`;
-    }
-
-    function resolveAggregateAvgSpeed(acct, models) {
-      const direct = Number(acct?.avgTokPerSec);
-      if (Number.isFinite(direct) && direct > 0) return direct;
-      const list = models || [];
-      const allSpeedHaveBins = list.every(
-        (m) => !(Number(m?.avgTokPerSec) > 0) || Boolean(m?.speedSummary?.rateBins)
-      );
-      const mergedRates = allSpeedHaveBins
-        ? mergeSpeedRateBins(list.map((m) => m?.speedSummary))
-        : null;
-      if (mergedRates) return mergedRates.avgTokPerSec ?? 0;
-      let sumTok = 0;
-      let sumSec = 0;
-      for (const m of models || []) {
-        const ss = m?.speedSummary;
-        const dur = Number(ss?.durationSec);
-        const tok = Number(ss?.outputTokens || ss?.tokens);
-        if (Number.isFinite(dur) && dur > 0 && Number.isFinite(tok) && tok > 0) {
-          sumTok += tok;
-          sumSec += dur;
-        }
-      }
-      if (sumSec > 0 && sumTok > 0) return sumTok / sumSec;
-      let weightedSum = 0;
-      let weightCalls = 0;
-      for (const m of models || []) {
-        const tps = Number(m?.avgTokPerSec);
-        const calls = Number(m?.calls || 0);
-        if (Number.isFinite(tps) && tps > 0 && calls > 0) {
-          weightedSum += tps * calls;
-          weightCalls += calls;
-        }
-      }
-      return weightCalls > 0 ? weightedSum / weightCalls : 0;
-    }
-
     const modelsTitleSpan = h('span', { className: 'panel-title', text: t('cons.modelsTableTitle') });
     let modelSortKey = '';
     let modelSortDir = '';
@@ -586,8 +541,6 @@ export const ConsumptionView = defineComponent({
       const tokEl = h('td', { className: 'is-num text-mono' });
       const costEl = h('td', { className: 'is-num text-mono' });
       const cacheEl = h('td', { className: 'is-num text-mono' });
-      const speedEl = h('td', { className: 'is-num text-mono' });
-      const ttftEl = h('td', { className: 'is-num text-mono' });
       const callsEl = h('td', { className: 'is-num text-mono' });
       const el = h('tr', { className: 'cons-model-tr' }, [
         nameEl,
@@ -595,13 +548,11 @@ export const ConsumptionView = defineComponent({
         tokEl,
         costEl,
         cacheEl,
-        speedEl,
-        ttftEl,
         callsEl,
       ]);
       return {
         el,
-        refs: { nameEl, shareEl, tokEl, costEl, cacheEl, speedEl, ttftEl, callsEl },
+        refs: { nameEl, shareEl, tokEl, costEl, cacheEl, callsEl },
       };
     }
 
@@ -739,8 +690,8 @@ export const ConsumptionView = defineComponent({
       }).sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0) || (b.calls || 0) - (a.calls || 0));
 
       // 1. 同步用量概览矩阵（4 列核心指标 + Token 构成小字 + 底部 4 段比例条）
-      patchText(dateSpanBadge, dateSpan);
-      patchAttr(dateSpanBadge, 'title', null);
+      patchText(dateSpanBadge, t('cons.scope')+' · '+dateSpan);
+      patchAttr(dateSpanBadge, 'title', t('cons.scope'));
       const totalTokens = Number(acct.totalTokens || 0);
       const inputTokens = Number(acct.inputTokens || 0);
       const cacheTokens = Number(acct.cacheReadTokens || 0);
@@ -748,15 +699,14 @@ export const ConsumptionView = defineComponent({
       const responseTokens = Number(acct.responseTokens || 0);
       const thinkingTokens = Number(acct.thinkingTokens || 0);
       const costUsd = Number(acct.costUsd || 0);
-      const avgSpeed = resolveAggregateAvgSpeed(acct, models);
 
       patchText(heroTotalTokens, formatTokensPrecise(totalTokens));
       patchText(heroSplitInputVal, formatTokensPrecise(inputTokens));
       patchText(heroSplitCacheVal, formatTokensPrecise(cacheTokens));
       patchText(heroSplitOutputVal, formatTokensPrecise(outputTokens));
-      patchText(heroCostUsd, isFullyUnpricedModel(acct) ? '—' : formatUsd(costUsd));
+      patchText(heroCostUsd, isFullyUnpricedModel(acct) ? '—' : formatUsd(costUsd)+(acct.unpricedCalls ? ' + ?' : ''));
       patchText(cacheHitPctEl, formatPctNumber(acct.cacheHitPct ?? 0, { withSymbol: true }));
-      patchText(heroAvgSpeedEl, formatModelSpeedCell(avgSpeed));
+      patchText(heroCallsEl, Number(acct.calls || 0).toLocaleString());
 
       overviewSegBar.update({
         inputTokens,
@@ -825,12 +775,9 @@ export const ConsumptionView = defineComponent({
           const cVal = Number(m.costUsd || 0);
           patchText(
             refs.costEl,
-            isFullyUnpricedModel(m) ? '—' : formatUsd(cVal, { precise: cVal > 0 && cVal < 0.01 })
+            isFullyUnpricedModel(m) ? '—' : formatUsd(cVal, { precise: cVal > 0 && cVal < 0.01 }) + (m.unpricedCalls ? ' + ?' : '')
           );
           patchText(refs.cacheEl, formatPctNumber(m.cacheHitPct ?? 0, { withSymbol: true }));
-          patchText(refs.speedEl, formatModelSpeedCell(m.avgTokPerSec));
-          const ttftVal = m.avgTtftSec != null ? Number(m.avgTtftSec) : NaN;
-          patchText(refs.ttftEl, Number.isFinite(ttftVal) ? `${ttftVal.toFixed(1)}s` : '--');
           patchText(refs.callsEl, String(calls));
         },
       });
@@ -904,7 +851,7 @@ export const ConsumptionView = defineComponent({
       patchText(heroSplitOutputLabel, t('cons.footOutput'));
       patchText(estCostLabel, t('cons.estCost'));
       patchText(cacheHitRateLabel, t('cons.cacheHitRate'));
-      patchText(avgSpeedLabel, t('cons.avgOutputSpeed'));
+      patchText(callsLabel, t('cons.colCalls'));
       consExportMenu.refs.setAriaLabel(t('cons.exportMenuAria'));
       consExportMenu.refs.updateItemLabels({
         xlsx: { label: t('cons.exportXlsx'), title: t('cons.exportXlsxTip') },

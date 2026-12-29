@@ -11,6 +11,8 @@ import {
   normalizeClientThemeAccent,
   normalizeClientUiTheme,
 } from '../core/appearance.js';
+import { TOPBAR_SLOT_KEYS, MAX_TOPBAR_SLOTS, OVERVIEW_METRIC_KEYS, STEP_TABLE_COLUMN_KEYS }
+  from '../../shared/settings-normalization.mjs';
 import { h, patchAttr, patchClasses, patchText } from '../core/domPatch.js';
 import { createBrandIcon, createSvgIcon, patchSvgIcon } from '../icons/SvgIcon.js';
 import { i18nStore, normalizeI18nLanguage, setI18nLanguage, t } from '../i18n/index.js';
@@ -138,14 +140,13 @@ export const SettingsView = defineComponent({
       }
     }
 
-    // Card 1: 外观与显示 (语言、界面风格、主题色、字号、模型名显示、挂载位置)
+    // Card 1: 外观与显示 (语言、界面风格、主题色、字号、模型名显示)
     const appearanceTitleEl = h('span', { text: t('settings.simple.appearanceTitle') });
     const langLabelEl = h('span', { className: 'form-label', text: t('settings.gen.language') });
     const uiThemeLabelEl = h('span', { className: 'form-label', text: t('settings.gen.uiTheme') });
     const accentLabelEl = h('span', { className: 'form-label', text: t('settings.gen.themeAccent') });
     const fontLabelEl = h('span', { className: 'form-label', text: t('settings.gen.fontScale') });
     const modelFormatLabelEl = h('span', { className: 'form-label', text: t('settings.oth.modelFormat') });
-    const mountModeLabelEl = h('span', { className: 'form-label', text: t('settings.str.mountMode') });
 
     const languageSwitch = SegmentedControl({
       ariaLabel: t('settings.gen.language'),
@@ -218,7 +219,6 @@ export const SettingsView = defineComponent({
       },
     });
 
-    const dockLabel = h('span', { text: t('settings.composer') });
     const appearancePanel = h('section', { className: 'panel' }, [
       h('div', { className: 'panel-header' }, [
         h('span', { className: 'panel-title' }, [
@@ -232,7 +232,6 @@ export const SettingsView = defineComponent({
       h('div', { className: 'form-row' }, [accentLabelEl, themeColorPicker.el]),
       h('div', { className: 'form-row' }, [fontLabelEl, fontScaleSwitch.el]),
       h('div', { className: 'form-row' }, [modelFormatLabelEl, stepModelSelect.el]),
-      h('div', { className: 'form-row' }, [mountModeLabelEl, dockLabel]),
     ]);
 
     // Card 2: 数据与维护 (版本与价格同步 + 重建缓存 / 恢复默认)
@@ -319,14 +318,47 @@ export const SettingsView = defineComponent({
       ]),
     ]);
 
+    const groups = [
+      ['topbarCapsuleSlots', TOPBAR_SLOT_KEYS, 1, MAX_TOPBAR_SLOTS],
+      ['overviewMetrics', OVERVIEW_METRIC_KEYS, 1, 4],
+      ['stepTableColumns', STEP_TABLE_COLUMN_KEYS.filter(k => k !== 'tokens_custom'), 2, STEP_TABLE_COLUMN_KEYS.length],
+    ].map(([key, keys, min, max]) => {
+      const title = h('summary', { className: 'form-label', style: 'cursor:pointer' });
+      const items = keys.map(value => {
+        const metric = { context:'context_usage', cost:'step_cost' }[value] || value;
+        const label = key === 'stepTableColumns' ? 'stepCol.' + value + '.th' : 'ovMetric.' + metric;
+        const name = h('span');
+        const input = h('input', { type:'checkbox', value, onChange: () => {
+          const slots = latestSettings[key];
+          const next = input.checked ? [...slots, value] : slots.filter(v => v !== value);
+          void persistQuickPatch({ [key]:next });
+        } });
+        return { name, input, label, el:h('label', {}, [input, name]) };
+      });
+      const el = h('details', { onToggle:refreshScroll }, [
+        title, h('div', { className:'tm-metric-choices' }, items.map(i => i.el)),
+      ]);
+      function sync(settings) {
+        const slots = settings[key];
+        patchText(title, t('settings.' + key) + ' · ' + slots.length + '/' + Math.min(max,keys.length));
+        for (const { input, name, label } of items) {
+          patchText(name, t(label));
+          input.checked = slots.includes(input.value);
+          input.disabled = input.checked ? slots.length <= min : slots.length >= max;
+        }
+      }
+      return { el, sync };
+    });
     const generalPane = h('div', { className: 'settings-tab-stack' }, [
       appearancePanel,
+      h('section', { className:'panel tm-choices' }, groups.map(g => g.el)),
       maintPanel,
     ]);
 
     function renderGeneralSettings(settings) {
       if (!settings) return;
       latestSettings = settings;
+      groups.forEach(g => g.sync(settings));
       draftLanguage = normalizeI18nLanguage(settings.language);
       draftUiTheme = normalizeClientModernUi(settings.modernUi)
         ? normalizeClientUiTheme(settings.uiTheme)
@@ -357,14 +389,13 @@ export const SettingsView = defineComponent({
     }
 
     function refreshGeneralLabels() {
+      if (latestSettings) groups.forEach(g => g.sync(latestSettings));
       patchText(appearanceTitleEl, t('settings.simple.appearanceTitle'));
       patchText(langLabelEl, t('settings.gen.language'));
       patchText(uiThemeLabelEl, t('settings.gen.uiTheme'));
       patchText(accentLabelEl, t('settings.gen.themeAccent'));
       patchText(fontLabelEl, t('settings.gen.fontScale'));
       patchText(modelFormatLabelEl, t('settings.oth.modelFormat'));
-      patchText(dockLabel, t('settings.composer'));
-      patchText(mountModeLabelEl, t('settings.str.mountMode'));
       patchText(maintTitleEl, t('settings.simple.maintTitle'));
       patchText(versionRowLabelEl, t('settings.simple.versionRow'));
       if (!isResetting) {

@@ -20,8 +20,9 @@ export function normalizeI18nLanguage(raw) {
 
 export function detectHostSystemLocale() {
   try {
-    if (typeof navigator !== 'undefined' && navigator.language) {
-      return String(navigator.language).toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
+    const lang = globalThis.document?.documentElement?.lang || globalThis.navigator?.language;
+    if (lang) {
+      return String(lang).toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
     }
   } catch {
     // Ignore environment navigator read errors

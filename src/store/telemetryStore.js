@@ -298,8 +298,9 @@ function normalize(raw = {}) {
     modelDisplayMode: normalizeModelDisplayMode(raw?.modelDisplayMode),
     showUpstreamModel: raw?.modelDisplayMode === 'upstream',
     windowMountMode: 'composer', enableWindowOverlay: true, pluginUpdateMode: 'off',
-    showTopbarMultiSession: true, overviewMetrics: ['tps','ttft','cache_hit','session_tokens'],
-    topbarCapsuleSlots: ['tps','ttft','cache_hit','context'],
+    showTopbarMultiSession: true, overviewMetrics: normalizeOverviewMetrics(raw?.overviewMetrics ?? ['tps','ttft','cache_hit','session_tokens']),
+    stepTableColumns: normalizeStepTableColumns(raw?.stepTableColumns),
+    topbarCapsuleSlots: normalizeTopbarCapsuleSlots(raw?.topbarCapsuleSlots ?? ['tps','ttft','cache_hit','context']),
   };
 }
 let settings = normalize();
@@ -315,14 +316,15 @@ export const extractHostRouteCascadeId = () => activeId;
 
 function publish() {
   const selected = telemetryStore.getState().selectedConversationId;
-  const activeConversation = (selected && history.get(selected)) || history.get(activeId);
+  const id = selected || activeId;
+  const activeConversation = history.get(id) || {...directory.get(id),cascadeId:id,loading:true,recentSteps:[]};
   const current = activeConversation?.cascadeId;
   const runningConversations = [...directory.values()].filter(c => c.isRunning).map(c => ({
-    ...(c.cascadeId === current ? activeConversation : null), ...c,
+    ...c,...(c.cascadeId === current && !activeConversation.loading ? activeConversation : null),
     isCurrentSelected: c.cascadeId === current,
   }));
   const conversations = directory.size ? [...directory.values()].map(c =>
-    history.has(c.cascadeId) ? {...history.get(c.cascadeId), ...c} : c)
+    history.has(c.cascadeId) ? {...history.get(c.cascadeId), ...c, stepCount:c.stepCount ?? history.get(c.cascadeId).stepCount} : c)
     : [...history.values()].reverse().filter(c => c.cascadeId);
   telemetryStore.setState({
     hostRouteConversationId: activeId,
@@ -332,10 +334,6 @@ function publish() {
 
 export function acceptThread(snapshot) {
   if (snapshot.directory) directory = snapshot.directory;
-  if (snapshot.selected) {
-    const selected = conversation(snapshot.selected);
-    history.set(selected.cascadeId, selected);
-  }
   const next = conversation(snapshot);
   if (env !== snapshot.environmentId || activeId !== next.cascadeId) {
     if (env !== snapshot.environmentId) {
@@ -352,8 +350,14 @@ export function acceptThread(snapshot) {
     telemetryStore.setState({selectedConversationId: ''});
     uiStore.setState({selectedAgentScope: 'all', ctxInspectorAgentId: 'main'});
   }
-  history.delete(activeId);
-  history.set(activeId, next);
+  if (snapshot.selected) {
+    const selected = conversation(snapshot.selected);
+    if (!selected.loading || !history.has(selected.cascadeId)) history.set(selected.cascadeId,selected);
+  }
+  if (!next.loading || !history.has(activeId)) {
+    history.delete(activeId);
+    history.set(activeId, next);
+  }
   while (history.size > 32) {
     const victim = [...history.keys()].find(k => k !== activeId && k !== snapshot.selected?.threadId);
     history.delete(victim);
@@ -378,6 +382,7 @@ export function selectConsumptionTimeRange(selectedTimeRange, custom = {}) {
     customEndMs: custom.customEndMs ?? s.customEndMs});
 }
 export function selectConversation(id) {
+  uiStore.setState({selectedAgentScope:'all',ctxInspectorAgentId:'main'});
   telemetryStore.setState({selectedConversationId: (history.has(id) || directory.has(id)) ? id : ''});
   publish();
 }

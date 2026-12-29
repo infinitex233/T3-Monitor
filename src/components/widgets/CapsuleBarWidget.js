@@ -707,24 +707,6 @@ function isValidTtftSec(val) {
   return val != null && Number.isFinite(Number(val)) && Number(val) >= 0;
 }
 
-function findFallbackRecentStepTtft(steps) {
-  if (!Array.isArray(steps) || steps.length === 0) return null;
-  const firstIdx = Number(steps[0]?.stepIndex ?? 0);
-  const lastIdx = Number(steps[steps.length - 1]?.stepIndex ?? 0);
-  if (firstIdx >= lastIdx) {
-    for (let i = 0; i < steps.length; i += 1) {
-      const candidate = steps[i]?.ttftSec;
-      if (isValidTtftSec(candidate)) return Number(candidate);
-    }
-    return null;
-  }
-  for (let i = steps.length - 1; i >= 0; i -= 1) {
-    const candidate = steps[i]?.ttftSec;
-    if (isValidTtftSec(candidate)) return Number(candidate);
-  }
-  return null;
-}
-
 /**
  * Compute shared context ring + 1..5 capsule slot metric payload from telemetry & scoped conversation.
  */
@@ -762,14 +744,8 @@ export function buildCapsuleSlotContext(
   let fallbackConv = null;
   if (!scopedConv || scopedConv === aggregated) fallbackConv = activeConv;
   else if (scopedConv === activeConv) fallbackConv = aggregated;
-  const rawTtft = capActive.latestTtftSec ?? fallbackConv?.latestTtftSec;
-  const fallbackTtft = isValidTtftSec(rawTtft)
-    ? Number(rawTtft)
-    : capActive.lastKnownTtftSec ??
-      findFallbackRecentStepTtft(capActive.recentSteps) ??
-      fallbackConv?.lastKnownTtftSec ??
-      findFallbackRecentStepTtft(fallbackConv?.recentSteps);
-  const resolvedTtft = isValidTtftSec(fallbackTtft) ? Number(fallbackTtft) : null;
+  // Never carry a completed turn's latency into a new turn.
+  const resolvedTtft = isValidTtftSec(capActive.latestTtftSec) ? Number(capActive.latestTtftSec) : null;
 
   const { latestTokPerSec, lastKnownTokPerSec } = capActive;
   const hasLatestTps = Number.isFinite(latestTokPerSec) && latestTokPerSec > 0;
@@ -917,7 +893,6 @@ export function createCapsuleSlotNode(slotIndex, initialMetric) {
     ringFill,
     textSpan,
     ringMounted: isCtx,
-    heldTtft: null,
   };
 }
 
@@ -943,25 +918,7 @@ export function syncCapsuleSlotNodes(
   for (let i = 0; i < capsuleSlots.length; i += 1) {
     const slot = capsuleSlots[i];
     const metricKey = i < slotKeys.length ? slotKeys[i] : 'none';
-    if (!slotCtx?.hasTelemetry || metricKey !== 'ttft') {
-      slot.heldTtft = null;
-    }
-    let pres = resolveCapsuleMetricPresentation(metricKey, slotCtx, RING_CIRCUMFERENCE);
-    if (metricKey === 'ttft' && slotCtx?.hasTelemetry) {
-      const convKey = String(slotCtx.conversationKey || '');
-      if (isValidTtftSec(slotCtx.ttft)) {
-        slot.heldTtft = convKey ? { conversationKey: convKey, pres } : null;
-      } else if (
-        convKey &&
-        slot.heldTtft &&
-        slot.heldTtft.conversationKey === convKey &&
-        (slotCtx.isRunning || Number(slotCtx.stepCount) > 0)
-      ) {
-        pres = { ...slot.heldTtft.pres, running: Boolean(slotCtx.isRunning) };
-      } else {
-        slot.heldTtft = null;
-      }
-    }
+    const pres = resolveCapsuleMetricPresentation(metricKey, slotCtx, RING_CIRCUMFERENCE);
     if (pres.hidden) {
       clearCapsuleOdometerState(slot.textSpan);
       patchAttr(slot.el, 'hidden', true);

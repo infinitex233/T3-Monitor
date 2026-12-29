@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chatAsset, hostVersion, integrate } from './host.mjs';
+import { integrate } from './host.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const resources = process.argv[2] || path.join(process.env.LOCALAPPDATA || '', 'Programs', 't3code', 'resources');
-const out = path.join(root, 'dist');
+const out = path.join(root, '.work', 'staged');
+const destDir = path.join(root,'dist');
 
 // Read only the embedded web client's packed regular files. Never write to the installation.
 const archive = fs.readFileSync(path.join(resources, 'server.asar'));
@@ -19,10 +20,17 @@ function bytes(entry) {
   return archive.subarray(base + offset, base + offset + entry.size);
 }
 const { version } = JSON.parse(bytes(header.files['package.json']));
-if (version !== hostVersion) throw new Error('T3 version ' + version + ' unsupported. Expected ' + hostVersion);
 const client = header.files.apps.files.server.files.dist.files.client;
-const chat = chatAsset.split('/').reduce((dir, key) => dir.files[key], client);
-const patched = integrate(bytes(chat).toString('utf8'));
+const candidates = Object.keys(client.files.assets.files).filter(f=>/^ChatView-[^/]+[.]js$/.test(f));
+const chatAsset = 'assets/'+candidates[0];
+let patched;
+try {
+  if (candidates.length!==1) throw new Error('No unique ChatView');
+  patched=integrate(bytes(client.files.assets.files[candidates[0]]).toString('utf8'));
+} catch (e) {
+  console.warn(e.message+'; keeping native frontend');
+  process.exitCode=2;
+}
 function unpack(dir, target) {
   fs.mkdirSync(target, { recursive: true });
   for (const [name, file] of Object.entries(dir.files)) {
@@ -39,18 +47,53 @@ function unpack(dir, target) {
 if (fs.existsSync(out) && (fs.lstatSync(out).isSymbolicLink() || !fs.existsSync(path.join(out,'.t3-monitor'))))
   throw new Error('Refusing to replace an unmanaged dist directory');
 fs.rmSync(out, { recursive: true, force: true });
-fs.mkdirSync(out);
+fs.mkdirSync(out,{recursive:true});
 fs.writeFileSync(path.join(out, '.t3-monitor'), version);
 unpack(client, out);
-fs.writeFileSync(path.join(out, chatAsset), patched);
+const bundle = 'monitor-'+Date.now().toString(36);
+// Preserve Vite's original preload asset. Give both the dynamic ChatView import
+// and its dependency graph fresh URLs across desktop custom-frontend reloads.
+let html = bytes(client.files['index.html']).toString('utf8');
+if (patched && (!html.includes('<head>') || !/^assets\/ChatView-[\w-]+\.js$/.test(chatAsset))) {
+  console.warn('Unsupported frontend entry point; keeping native frontend');
+  patched = null;
+  process.exitCode = 2;
+}
+if (patched) {
+  const entry = 'assets/' + bundle + '-chat.js';
+  const map = JSON.stringify({ imports: { ['/' + chatAsset]: '/' + entry } });
+  html = html.replace('<head>', '<head><script type="importmap">' + map +
+    '</script><script type="module" src="/' + bundle + '/src/escape.js"></script>');
+  fs.writeFileSync(path.join(out, entry), patched.replace('../monitor/src/host.js','../'+bundle+'/src/host.js'));
+}
 for (const name of ['LICENSE','LICENSE-T3']) fs.copyFileSync(path.join(root, name), path.join(out, name));
 const target = path.join(out, 'monitor');
 for (const folder of ['src', 'shared']) {
   fs.cpSync(path.join(root, folder), path.join(target, folder), { recursive: true });
 }
+for (const file of ['trajectory-metrics.mjs','backend/model-pricing.mjs','backend/pricing-catalog.mjs']) {
+  fs.mkdirSync(path.dirname(path.join(target,file)),{recursive:true});
+  fs.copyFileSync(path.join(root,file),path.join(target,file));
+}
 const styles = ['tokens','base','animations','controls','views-overview','views-consumption',
   'views-tables','views-settings','overlay','modern-ui','liquid-glass'];
 const css = styles.map(name => fs.readFileSync(path.join(root, 'src', 'styles', name + '.css'), 'utf8')).join('\n');
 fs.writeFileSync(path.join(target, 'styles.js'), 'export default ' + JSON.stringify(css));
-fs.writeFileSync(path.join(out, 'index.html'), bytes(client.files['index.html']));
-console.log('T3 Code ' + version + ' · View → Use Custom Frontend…\n' + out);
+fs.cpSync(target,path.join(out,bundle),{recursive:true});
+fs.writeFileSync(path.join(out, 'index.html'), html);
+if (fs.existsSync(destDir) && (fs.lstatSync(destDir).isSymbolicLink() ||
+    !fs.existsSync(path.join(destDir,'.t3-monitor')))) throw new Error('Unmanaged dist');
+const old=path.join(root,'.work','previous');
+if (fs.existsSync(old)) {
+  if (!fs.existsSync(path.join(old,'.t3-monitor')) || fs.lstatSync(old).isSymbolicLink()) throw new Error('Unmanaged staging area');
+  fs.rmSync(old,{recursive:true});
+}
+if (fs.existsSync(destDir)) fs.renameSync(destDir,old);
+try {
+  fs.renameSync(out,destDir);
+} catch(error) {
+  if (fs.existsSync(old)) fs.renameSync(old,destDir);
+  throw error;
+}
+if (fs.existsSync(old)) fs.rmSync(old,{recursive:true});
+console.log('T3 Code',version,patched?'composer monitor':'native fallback',destDir);

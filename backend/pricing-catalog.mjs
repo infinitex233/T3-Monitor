@@ -1,5 +1,5 @@
-// AGY Monitor GPL-3.0 pricing snapshot 2026.12.26.1. USD per million tokens.
-export const rates = {
+// AGY Monitor GPL-3.0 catalog 2026.12.26.1
+export const MODEL_PRICING = Object.assign(Object.create(null), {
   "gemini-pro-orchestrator": {
     "input": 4,
     "cache": 0.2,
@@ -3056,4 +3056,310 @@ export const rates = {
     "short": "gpt-oss",
     "family": "GPT"
   }
-};
+});
+export const PLACEHOLDER_MAP = Object.assign(Object.create(null), {
+  "MODEL_PLACEHOLDER_M667": {
+    "modelId": "gemini-pro-orchestrator",
+    "label": "Orchestrator (Carbon)"
+  },
+  "MODEL_PLACEHOLDER_M681": {
+    "modelId": "gemini-pro-orchestrator-argon",
+    "label": "Orchestrator (Argon)"
+  },
+  "MODEL_PLACEHOLDER_M537": {
+    "modelId": "gemini-pro-orchestrator-neon",
+    "label": "Orchestrator (Neon)"
+  },
+  "MODEL_PLACEHOLDER_M669": {
+    "modelId": "gemini-flash-worker-agy",
+    "label": "Orchestrator Worker (Hydrogen)"
+  },
+  "MODEL_PLACEHOLDER_M535": {
+    "modelId": "gemini-neon-xhigh",
+    "label": "Gemini Neon (XHigh)"
+  },
+  "MODEL_PLACEHOLDER_M532": {
+    "modelId": "gemini-neon-high",
+    "label": "Gemini Neon (High)"
+  },
+  "MODEL_PLACEHOLDER_M429": {
+    "modelId": "gemini-carbon-high",
+    "label": "Gemini Carbon (High)"
+  },
+  "MODEL_PLACEHOLDER_M427": {
+    "modelId": "gemini-carbon-high",
+    "label": "Gemini Carbon (High)"
+  },
+  "MODEL_PLACEHOLDER_M437": {
+    "modelId": "gemini-carbon-medium",
+    "label": "Gemini Carbon (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M438": {
+    "modelId": "gemini-carbon-low",
+    "label": "Gemini Carbon (Low)"
+  },
+  "MODEL_PLACEHOLDER_M528": {
+    "modelId": "gemini-hydrogen-xhigh",
+    "label": "Gemini Hydrogen (XHigh)"
+  },
+  "MODEL_PLACEHOLDER_M525": {
+    "modelId": "gemini-hydrogen-high",
+    "label": "Gemini Hydrogen (High)"
+  },
+  "MODEL_PLACEHOLDER_M530": {
+    "modelId": "gemini-hydrogen-high",
+    "label": "Gemini Hydrogen (High)"
+  },
+  "MODEL_PLACEHOLDER_M526": {
+    "modelId": "gemini-hydrogen-medium",
+    "label": "Gemini Hydrogen (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M527": {
+    "modelId": "gemini-hydrogen-low",
+    "label": "Gemini Hydrogen (Low)"
+  },
+  "MODEL_PLACEHOLDER_M559": {
+    "modelId": "gemini-helium-xhigh",
+    "label": "Gemini Helium (XHigh)"
+  },
+  "MODEL_PLACEHOLDER_M562": {
+    "modelId": "gemini-helium-xhigh",
+    "label": "Gemini Helium (XHigh)"
+  },
+  "MODEL_PLACEHOLDER_M557": {
+    "modelId": "gemini-helium-medium",
+    "label": "Gemini Helium (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M417": {
+    "modelId": "gemini-argon-high",
+    "label": "Gemini Argon (High)"
+  },
+  "MODEL_PLACEHOLDER_M418": {
+    "modelId": "gemini-argon-medium",
+    "label": "Gemini Argon (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M419": {
+    "modelId": "gemini-argon-low",
+    "label": "Gemini Argon (Low)"
+  },
+  "MODEL_PLACEHOLDER_M318": {
+    "modelId": "gemini-3.8-flash-high",
+    "label": "Gemini 3.8 Flash (High)"
+  },
+  "MODEL_PLACEHOLDER_M319": {
+    "modelId": "gemini-3.8-flash-medium",
+    "label": "Gemini 3.8 Flash (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M320": {
+    "modelId": "gemini-3.8-flash-low",
+    "label": "Gemini 3.8 Flash (Low)"
+  },
+  "MODEL_PLACEHOLDER_M322": {
+    "modelId": "gemini-3.8-flash-tiered",
+    "label": "Gemini 3.8 Flash (Tiered)"
+  },
+  "MODEL_PLACEHOLDER_M298": {
+    "modelId": "gemini-3.7-flash-high",
+    "label": "Gemini 3.7 Flash (High)"
+  },
+  "MODEL_PLACEHOLDER_M299": {
+    "modelId": "gemini-3.7-flash-medium",
+    "label": "Gemini 3.7 Flash (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M300": {
+    "modelId": "gemini-3.7-flash-low",
+    "label": "Gemini 3.7 Flash (Low)"
+  },
+  "MODEL_PLACEHOLDER_M301": {
+    "modelId": "gemini-3.7-flash-tiered",
+    "label": "Gemini 3.7 Flash (Tiered)"
+  },
+  "MODEL_PLACEHOLDER_M264": {
+    "modelId": "gemini-3.6-flash-high",
+    "label": "Gemini 3.6 Flash (High)"
+  },
+  "MODEL_PLACEHOLDER_M71": {
+    "modelId": "gemini-3.6-flash-high",
+    "label": "Gemini 3.6 Flash (High)"
+  },
+  "MODEL_PLACEHOLDER_M72": {
+    "modelId": "gemini-3.6-flash-medium",
+    "label": "Gemini 3.6 Flash (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M73": {
+    "modelId": "gemini-3.6-flash-low",
+    "label": "Gemini 3.6 Flash (Low)"
+  },
+  "MODEL_PLACEHOLDER_M196": {
+    "modelId": "gemini-3.6-flash",
+    "label": "Gemini 3.6 Flash"
+  },
+  "MODEL_PLACEHOLDER_M149": {
+    "modelId": "gemini-3.5-flash-high",
+    "label": "Gemini 3.5 Flash (High)"
+  },
+  "MODEL_PLACEHOLDER_M132": {
+    "modelId": "gemini-3.5-flash-high",
+    "label": "Gemini 3.5 Flash (High)"
+  },
+  "MODEL_PLACEHOLDER_M84": {
+    "modelId": "gemini-3.5-flash-high",
+    "label": "Gemini 3.5 Flash (High)"
+  },
+  "MODEL_PLACEHOLDER_M15": {
+    "modelId": "gemini-3.5-flash-high",
+    "label": "Gemini 3.5 Flash (High)"
+  },
+  "MODEL_PLACEHOLDER_M133": {
+    "modelId": "gemini-3.5-flash",
+    "label": "Gemini 3.5 Flash"
+  },
+  "MODEL_PLACEHOLDER_M20": {
+    "modelId": "gemini-3.5-flash",
+    "label": "Gemini 3.5 Flash"
+  },
+  "MODEL_PLACEHOLDER_M187": {
+    "modelId": "gemini-3.5-flash-extra-low",
+    "label": "Gemini 3.5 Flash (Extra Low)"
+  },
+  "MODEL_PLACEHOLDER_M198": {
+    "modelId": "gemini-3.5-flash-lite",
+    "label": "Gemini 3.5 Flash Lite"
+  },
+  "MODEL_PLACEHOLDER_M37": {
+    "modelId": "gemini-3.1-pro-high",
+    "label": "Gemini 3.1 Pro (High)"
+  },
+  "MODEL_PLACEHOLDER_M16": {
+    "modelId": "gemini-3.1-pro-high",
+    "label": "Gemini 3.1 Pro (High)"
+  },
+  "MODEL_PLACEHOLDER_M36": {
+    "modelId": "gemini-3.1-pro-low",
+    "label": "Gemini 3.1 Pro (Low)"
+  },
+  "MODEL_PLACEHOLDER_M50": {
+    "modelId": "gemini-3.1-flash-lite",
+    "label": "Gemini 3.1 Flash Lite"
+  },
+  "MODEL_PLACEHOLDER_M59": {
+    "modelId": "gemini-for-google-3.1-flash",
+    "label": "Gemini for Google 3.1 Flash"
+  },
+  "MODEL_PLACEHOLDER_M21": {
+    "modelId": "gemini-3.1-flash-image",
+    "label": "Gemini 3.1 Flash Image"
+  },
+  "MODEL_GOOGLE_GEMINI_3_1_FLASH_IMAGE_PREVIEW": {
+    "modelId": "gemini-3.1-flash-image-preview",
+    "label": "Gemini 3.1 Flash Image"
+  },
+  "MODEL_PLACEHOLDER_M47": {
+    "modelId": "gemini-3-flash",
+    "label": "Gemini 3 Flash"
+  },
+  "MODEL_PLACEHOLDER_M18": {
+    "modelId": "gemini-3-flash",
+    "label": "Gemini 3 Flash"
+  },
+  "MODEL_PLACEHOLDER_M9": {
+    "modelId": "gemini-3-pro-image",
+    "label": "Gemini 3 Pro Image"
+  },
+  "MODEL_GOOGLE_GEMINI_3_PRO_IMAGE_PREVIEW": {
+    "modelId": "gemini-3-pro-image-preview",
+    "label": "Gemini 3 Pro Image"
+  },
+  "MODEL_GOOGLE_GEMINI_2_5_PRO": {
+    "modelId": "gemini-2.5-pro",
+    "label": "Gemini 2.5 Pro"
+  },
+  "MODEL_GOOGLE_GEMINI_2_5_FLASH_IMAGE_PREVIEW": {
+    "modelId": "gemini-2.5-flash-image-preview",
+    "label": "Gemini 2.5 Flash Image"
+  },
+  "MODEL_GOOGLE_GEMINI_2_5_FLASH": {
+    "modelId": "gemini-2.5-flash",
+    "label": "Gemini 2.5 Flash"
+  },
+  "MODEL_GOOGLE_GEMINI_2_5_FLASH_THINKING": {
+    "modelId": "gemini-2.5-flash",
+    "label": "Gemini 2.5 Flash (Thinking)"
+  },
+  "MODEL_PLACEHOLDER_M330": {
+    "modelId": "gemini-2.5-flash-lite",
+    "label": "Gemini 2.5 Flash Lite"
+  },
+  "MODEL_GOOGLE_GEMINI_2_5_FLASH_LITE": {
+    "modelId": "gemini-2.5-flash-lite",
+    "label": "Gemini 2.5 Flash Lite"
+  },
+  "MODEL_PLACEHOLDER_M406": {
+    "modelId": "claude-opus-5-5-max",
+    "label": "Claude Opus 5.5 (Max)"
+  },
+  "MODEL_PLACEHOLDER_M402": {
+    "modelId": "claude-opus-5-5-high",
+    "label": "Claude Opus 5.5 (High)"
+  },
+  "MODEL_PLACEHOLDER_M401": {
+    "modelId": "claude-opus-5-5-medium",
+    "label": "Claude Opus 5.5 (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M400": {
+    "modelId": "claude-opus-5-5-low",
+    "label": "Claude Opus 5.5 (Low)"
+  },
+  "MODEL_PLACEHOLDER_M368": {
+    "modelId": "claude-opus-5-5",
+    "label": "Claude Opus 5.5"
+  },
+  "MODEL_PLACEHOLDER_M407": {
+    "modelId": "claude-sonnet-5-5-max",
+    "label": "Claude Sonnet 5.5 (Max)"
+  },
+  "MODEL_PLACEHOLDER_M405": {
+    "modelId": "claude-sonnet-5-5-high",
+    "label": "Claude Sonnet 5.5 (High)"
+  },
+  "MODEL_PLACEHOLDER_M404": {
+    "modelId": "claude-sonnet-5-5-medium",
+    "label": "Claude Sonnet 5.5 (Medium)"
+  },
+  "MODEL_PLACEHOLDER_M403": {
+    "modelId": "claude-sonnet-5-5-low",
+    "label": "Claude Sonnet 5.5 (Low)"
+  },
+  "MODEL_PLACEHOLDER_M254": {
+    "modelId": "claude-opus-4-8",
+    "label": "Claude Opus 4.8"
+  },
+  "MODEL_PLACEHOLDER_M26": {
+    "modelId": "claude-opus-4-6-thinking",
+    "label": "Claude Opus 4.6 (Thinking)"
+  },
+  "MODEL_PLACEHOLDER_M35": {
+    "modelId": "claude-sonnet-4-6",
+    "label": "Claude Sonnet 4.6 (Thinking)"
+  },
+  "MODEL_PLACEHOLDER_M12": {
+    "modelId": "claude-opus-4-5-thinking",
+    "label": "Claude Opus 4.5 (Thinking)"
+  },
+  "MODEL_PLACEHOLDER_M11": {
+    "modelId": "claude-opus-4-5",
+    "label": "Claude Opus 4.5"
+  },
+  "MODEL_CLAUDE_4_5_SONNET_THINKING": {
+    "modelId": "claude-sonnet-4-5-thinking",
+    "label": "Claude Sonnet 4.5 (Thinking)"
+  },
+  "MODEL_CLAUDE_4_5_SONNET": {
+    "modelId": "claude-sonnet-4-5",
+    "label": "Claude Sonnet 4.5"
+  },
+  "MODEL_OPENAI_GPT_OSS_120B_MEDIUM": {
+    "modelId": "gpt-oss-120b-medium",
+    "label": "GPT-OSS 120B (Medium)"
+  }
+});

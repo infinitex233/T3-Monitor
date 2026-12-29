@@ -794,7 +794,7 @@ export function buildConsumptionXlsx(
       tone: 'summary',
       values: [
         en ? 'Est. Cost (USD)' : '预估费用 (USD)',
-        { value: accCost, type: 'usd2' },
+        { value: isFullyUnpricedModel(acc) ? null : accCost, type: 'usd2' },
         en ? 'Estimated from official model list pricing' : '按模型官方阶梯定价汇总估算',
       ],
     }
@@ -1238,14 +1238,14 @@ export function buildConsumptionMarkdownReport(
         `# Usage Report · ${rangeLabel}`,
         '',
         `- **Total Tokens**: ${formatTokensPrecise(acc.totalTokens || 0)} (${Number(acc.calls || 0)} calls)`,
-        `- **Est. Cost**: ${formatUsd(acc.costUsd || 0)} (Cache Saved ${formatUsd(acc.savedCostUsd || 0)})`,
+        `- **Est. Cost**: ${(isFullyUnpricedModel(acc) ? '—' : formatUsd(acc.costUsd || 0) + (acc.unpricedCalls ? ' + ?' : ''))} (Cache Saved ${formatUsd(acc.savedCostUsd || 0)})`,
         `- **Cache Hit Rate**: ${formatPctNumber(acc.cacheHitPct || 0, { withSymbol: true })} (Input ${formatTokensPrecise(acc.inputTokens || 0)} / Cache ${formatTokensPrecise(acc.cacheReadTokens || 0)} / Output ${formatTokensPrecise(acc.outputTokens || 0)})`,
       ]
     : [
         `# 用量统计报告 · ${rangeLabel}`,
         '',
         `- **总 Token**: ${formatTokensPrecise(acc.totalTokens || 0)}（共 ${Number(acc.calls || 0)} 次调用）`,
-        `- **预估费用**: ${formatUsd(acc.costUsd || 0)}（缓存节省 ${formatUsd(acc.savedCostUsd || 0)}）`,
+        `- **预估费用**: ${(isFullyUnpricedModel(acc) ? '—' : formatUsd(acc.costUsd || 0) + (acc.unpricedCalls ? ' + ?' : ''))}（缓存节省 ${formatUsd(acc.savedCostUsd || 0)}）`,
         `- **缓存命中率**: ${formatPctNumber(acc.cacheHitPct || 0, { withSymbol: true })}（新输入 ${formatTokensPrecise(acc.inputTokens || 0)} / 缓存读取 ${formatTokensPrecise(acc.cacheReadTokens || 0)} / 输出 ${formatTokensPrecise(acc.outputTokens || 0)}）`,
       ];
 
@@ -1260,7 +1260,7 @@ export function buildConsumptionMarkdownReport(
       '| --- | ---: | ---: | ---: | ---: | ---: |'
     );
     for (const m of models) {
-      const cost = isFullyUnpricedModel(m) ? '—' : formatUsd(m.costUsd || 0);
+      const cost = isFullyUnpricedModel(m) ? '—' : formatUsd(m.costUsd || 0) + (m.unpricedCalls ? ' + ?' : '');
       lines.push(
         `| ${escapeMdCell(m.displayText || m.label || m.shortName)} | ${Number(m.calls || 0)} | ${formatTokensPrecise(m.totalTokens || 0)} | ${formatPctNumber(m.cacheHitPct || 0, { withSymbol: true })} | ${m.avgTokPerSec != null ? formatSpeedMetric(m.avgTokPerSec, ' tok/s') : '—'} | ${cost} |`
       );

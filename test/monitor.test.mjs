@@ -28,17 +28,17 @@ test('context, billed input and reasoning stay separate', () => {
   assert.equal(c.cacheReadTokens,600);
   assert.equal(c.responseTokens,60);
   assert.equal(c.contextUsedPct,60);
-  assert.equal(c.latestTtftSec,0.5);
-  assert.equal(c.latestTokPerSec,50);
+  assert.equal(c.latestTtftSec,null);
+  assert.equal(c.latestTokPerSec,null);
   assert.equal(c.latestCacheHitPct,60);
   assert.ok(Math.abs(c.sessionCostUsd - 0.00744) < 1e-9);
   assert.equal(buildStepsXlsx(c.recentSteps)[0],80);
 });
 
-test('streaming estimate never adds to billed usage', () => {
+test('message text and arrival time never fabricate metrics', () => {
   const active = conversation({...snapshot,projection:{...projection,providerTurns:[{...turn,
     status:'running',completedAt:null,turnTokenUsage:null,tokenUsage:null}]}},2500);
-  assert.equal(active.latestTokPerSec,1);
+  assert.equal(active.latestTokPerSec,null);
   assert.equal(active.hasReportedUsage,false);
   assert.equal(active.sessionCostUsd,null);
   const slot = buildCapsuleSlotContext({activeConversation:active});
@@ -101,4 +101,28 @@ test('thread selection follows the host and ignores stale cross-environment usag
   acceptUsage('local',today,{data:{buckets:[]}});
   assert.equal(telemetryStore.getState().telemetry.consumption,undefined);
   assert.equal(telemetryStore.getState().telemetry.activeConversation.totalTokens,0);
+});
+
+test('entirely unpriced usage stays unknown in exports',()=>{
+  const {consumption,modelBreakdown}=aggregate({buckets:[{day:today.input.sinceDay,hourStart:today.input.sinceTime,
+    records:1,unpricedRecords:1,provider:'other',model:'other',totals:{outputTokens:5}}]},today);
+  assert.match(buildConsumptionMarkdownReport(consumption,modelBreakdown),/(?:预估费用|Est\. Cost)\*\*: —/);
+});
+
+test('a late empty snapshot cannot erase a selected projection or mix the host context into it',()=>{
+  const directory=threadDirectory([{id:'A',status:'idle'},{id:'B',status:'running'}],{B:{stepCount:3}});
+  acceptThread({...snapshot,directory});
+  selectConversation('B');
+  const read=()=>telemetryStore.getState().telemetry.activeConversation;
+  assert.equal(read().loading,true);
+  const selected={threadId:'B',thread:{...directory.get('B'),id:'B'},projection:{thread:{id:'B'},
+    providerTurns:[{...turn,tokenUsage:null,turnTokenUsage:{...usage,outputTokens:400}}]}};
+  acceptThread({...snapshot,directory,selected});
+  assert.equal(read().totalTokens,1400);
+  assert.equal(read().contextUsedPct,null);
+  assert.equal(read().isRunning,true);
+  acceptThread({...snapshot,directory,selected:{threadId:'B'}});
+  assert.equal(read().totalTokens,1400);
+  selectConversation('');
+  assert.equal(read().totalTokens,1100);
 });

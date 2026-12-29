@@ -254,7 +254,8 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
         stepIndex: st?.stepIndex,
       });
       patchText(refs.valEl, text);
-      patchAttr(refs.td, 'title', title || null);
+      const scope = st.granularity === 'turn' ? t('steps.wholeTurn') : t('steps.request');
+      patchAttr(refs.td, 'title', [title, scope].filter(Boolean).join(' · '));
     },
   },
 
@@ -326,6 +327,8 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
     },
     updateCell: (refs, st) => {
       patchText(refs.valEl, formatMetric(st.ttftSec, 's'));
+      patchAttr(refs.td,'title',st.ttftSec == null ? null :
+        [st.ttftSource==='magpie' ? 'Magpie' : '', Math.round(st.ttftSec*1000)+' ms'].filter(Boolean).join(' · '));
       const tone = getTtftToneClass(st.ttftSec);
       patchAttr(refs.valEl, 'class', tone || null);
     },

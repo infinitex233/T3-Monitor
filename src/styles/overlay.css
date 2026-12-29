@@ -1206,3 +1206,12 @@
   background: color-mix(in srgb, var(--text-secondary) 38%, transparent);
   flex-shrink: 0;
 }
+
+:host(.wm-capsule-host[data-dock="composer"]) {
+  position: absolute;
+  left: 0;
+  top: -13px;
+  width: max-content;
+  white-space: nowrap;
+}
+:host(.wm-capsule-host) [data-trim] { display: none !important; }

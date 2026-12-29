@@ -8,11 +8,13 @@ dist = Path(__file__).resolve().parents[1] / "dist"
 (dist.parent / ".work").mkdir(exist_ok=True)
 html = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <style>body{background:#ededed;font:14px system-ui}form{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);width:min(820px,96%);background:white;border-radius:16px}textarea{margin:6px;border:none;resize:none}.footer{display:flex;align-items:center;padding:8px}.right{display:flex;flex:1;justify-content:flex-end;align-items:center;gap:8px}</style>
-<form><div data-chat-composer-surface><textarea placeholder="输入消息"></textarea><div class="footer" data-chat-composer-footer="true"><button data-attach>[attach]</button><div class="right"><div data-chat-composer-footer-controls="true"><div data-t3-monitor-slot></div><button data-model>Test model</button></div></div></div></div></form>
+<form><div data-chat-composer-surface><textarea placeholder="输入消息"></textarea><div class="footer" data-chat-composer-footer="true"><button data-attach>[attach]</button><div data-t3-monitor-slot></div><div class="right"><div data-chat-composer-footer-controls="true"><button data-model>Test model</button></div></div></div></div></form>
 <script type=module>
 import {attach} from '/monitor/src/host.js';
 import {acceptThread,acceptUsage,telemetryStore} from '/monitor/src/store/telemetryStore.js';
 import {usageRequest} from '/monitor/src/telemetry.js';
+window.hostEscapes=0;
+window.addEventListener('keydown', e=>{if(e.key==='Escape') window.hostEscapes++},true);
 window.removeMonitor=attach(document.querySelector('form'));
 const now = Date.now();
 window.switchThread=(id,usedTokens=12500) => acceptThread({
@@ -54,9 +56,19 @@ with sync_playwright() as p:
     panel=page.locator(".wm-popover-panel")
     cap.wait_for()
     slot=page.locator('[data-t3-monitor-slot]')
-    assert slot.locator('xpath=ancestor::*[@data-chat-composer-footer-controls="true"]').count()==1
-    assert page.locator('[data-t3-monitor-slot] ~ [data-model]').count()==1
+    assert slot.locator('xpath=ancestor::*[@data-chat-composer-footer="true"]').count()==1
+    assert page.locator('[data-t3-monitor-slot] ~ .right [data-model]').count()==1
+    page.wait_for_timeout(300)
     print(cap.inner_text())
+    slots=cap.locator('.wm-cap-slot:visible')
+    assert slots.count()==4, cap.inner_text()
+    height=page.locator('.footer').bounding_box()['height']
+    page.set_viewport_size({"width":330,"height":840})
+    page.wait_for_timeout(250)
+    assert slots.count()<4
+    page.set_viewport_size({"width":1160,"height":860})
+    page.wait_for_timeout(250)
+    assert slots.count()==4 and page.locator('.footer').bounding_box()['height']==height
     cap.hover()
     page.locator('.wm-hover-tip').wait_for()
     cap.click()
@@ -78,8 +90,19 @@ with sync_playwright() as p:
     page.get_by_text('自定义',exact=True).first.click()
     page.get_by_text("偏好设置",exact=True).first.click()
     shot("settings")
+    assert '显示方式' not in panel.inner_text()
+    choices=panel.locator('.tm-choices details').first
+    choices.locator('summary').click()
+    cache=choices.locator('input[value="cache_hit"]')
+    cache.uncheck()
+    page.wait_for_timeout(250)
+    assert slots.count()==3
+    cache.check()
+    page.wait_for_timeout(250)
+    assert slots.count()==4
     page.get_by_text('English',exact=True).first.click()
-    page.get_by_text('Chat composer',exact=True).first.wait_for()
+    page.wait_for_timeout(300)
+    assert 'Chat composer' not in panel.inner_text() and 'Settings' in panel.inner_text()
     page.get_by_text('简体中文',exact=True).first.click()
     page.get_by_text("实时监控",exact=True).first.click()
     page.evaluate("switchThread('B',35000)")
@@ -91,7 +114,10 @@ with sync_playwright() as p:
     assert box['y'] + box['height'] <= cap.bounding_box()['y']
     page.keyboard.press("Escape")
     panel.wait_for(state='hidden')
+    assert page.evaluate("hostEscapes")==0
     page.evaluate("removeMonitor()")
+    page.keyboard.press("Escape")
+    assert page.evaluate("hostEscapes")==1
     assert page.locator(".wm-capsule-host,.wm-portal-host").count()==0
     assert not errors
     browser.close()

@@ -1,31 +1,26 @@
-// Adapter for T3 Code 946f06c6b57d. Never guess the names of minified bindings.
-import { createHash } from 'node:crypto';
-
-export const hostVersion = '0.1.19-nightly.20261229.6965';
-export const chatAsset = 'assets/ChatView-DOehG7zv.js';
-const sha256 = '1c0acf094554a2e74dcdcce3733fbeaecbebc06c80c76154f105872bce6db2a1';
-
+// Resolve the local T3 build by structural roles. Ambiguity leaves the original client intact.
 export function integrate(source) {
-  if (createHash('sha256').update(source).digest('hex') !== sha256) {
-    throw new Error('Unsupported T3 ChatView. Expected ' + hostVersion);
+  function one(pattern, what) {
+    const matches = [...source.matchAll(pattern)];
+    if (matches.length !== 1) throw new Error('Unsupported T3 structure: '+what+' ('+matches.length+')');
+    return matches[0];
   }
-  function before(marker, addition) {
-    if (!source.includes(marker) || source.indexOf(marker) !== source.lastIndexOf(marker)) {
-      throw new Error('T3 integration point changed: ' + marker);
-    }
-    source = source.replace(marker, () => addition + marker);
-  }
-  // ChatComposer.tsx: insert into the footer controls row, between attachments and model controls.
-  const footerSlot = 'children:Q.jsxs(Q.Fragment,{children:[Q.jsx("div",{"data-t3-monitor-slot":""}),g4]})';
-  if (source.split('children:g4}),').length !== 2) throw new Error('T3 footer integration point changed');
-  source = source.replace('children:g4}),', footerSlot + '}),');
-  // ChatView.tsx: unconditional hook after deriveLatestContextWindowSnapshot.
-  // ho=local composer overlay, x=embedded chat, J=projection, Es=active thread.
-  before('let cC=rg.some(sC),fC=', 'useMonitorForChat({root:x?null:ho,environmentId:l,threadId:u,thread:Es,projection:J,context:g1});');
-  // Resolve module imports outside the compiler-generated chat function's local scope.
-  return `import {useT3Monitor} from "../monitor/src/host.js";
-function useMonitorForChat(snapshot) {
-  useT3Monitor(Z,g3,lf,{registry:tt,details:ox,shells:fw,...snapshot});
-}
-` + source;
+  const [footer,jsx] = one(/([\w$]+)\.jsxs\([`"]div[`"],\{"data-chat-composer-actions":[`"]right[`"]/g,'composer');
+  const [,registry,details] = one(/([\w$]+)\.get\(([\w$]+)\.threadAtom\([\w$]+\)\)\?\.projection/g,'projection registry');
+  const [,shells] = one(/\.get\(([\w$]+)\.threadShellAtom\([\w$]+\)\)\?\.title/g,'thread shells');
+  const [,server] = one(/\.get\(([\w$]+)\.configValueAtom\([\w$]+\)\)\?\.shellThreadFamilies/g,'server');
+  const [,query] = one(/\{data:[\w$]+\}=([\w$]+)\([\w$]+\),[\w$]+=[\w$]+\.parseChangeRequestUrl/g,'query');
+  const [,env,id] = one(/\{environmentId:([\w$]+),threadId:([\w$]+),routeKind:[\w$]+,onDiffPanelOpen:/g,'route');
+  const [,thread,projection] = one(/activeThread:([\w$]+),activeLatestRun:[\w$]+,latestUserMessageId:([\w$]+)\?\.messages\.findLast/g,'active thread');
+  const [,embedded] = one(/null,pullRequestPanelTarget:[a-zA-Z0-9_$]+,threadPanelPresentation:[a-zA-Z0-9_$]+,isServerThread:[a-zA-Z0-9_$]+,embedded:([\w$]+),diffAvailable:[\w$]+,browserAvailable:/g,'embedded chat');
+  const [,react,root] = one(/([\w$]+)\.useLayoutEffect\(\(\)=>\{if\(!([\w$]+)\)return;let [\w$]+=\(\)=>\{[\w$]+\(\2\.getBoundingClientRect\(\)\.height\)\};[\w$]+\(\);let [\w$]+=[\w$]+\?\2\.querySelector\(`\[data-chat-composer-stack=/g,'composer root');
+  const marker = one(/runlessWorkStartedAt:[\w$]+\}\),([\w$]+)=[\w$]+\([\w$]+,[\w$]+,[\w$]+\),[\w$]+;/g,'context snapshot');
+  const context=marker[1];
+  const call = 'useMonitorForChat({root:'+embedded+'?null:'+root+',environmentId:'+env+
+    ',threadId:'+id+',thread:'+thread+',projection:'+projection+',context:'+context+'});';
+  const hook = 'import {useT3Monitor} from "../monitor/src/host.js";\n'+
+    'function useMonitorForChat(snapshot){useT3Monitor('+[react,query,server].join(',')+
+    ',{registry:'+registry+',details:'+details+',shells:'+shells+',...snapshot});}\n';
+  return hook + source.replace(marker[0],()=>marker[0]+call)
+    .replace(footer,()=>jsx+'.jsx("div",{"data-t3-monitor-slot":""}),'+footer);
 }

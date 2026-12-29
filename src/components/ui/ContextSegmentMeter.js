@@ -1,5 +1,5 @@
 /**
- * @fileoverview 10-channel segmented context window progress bar updated via
+ * @fileoverview Segmented context window progress bar updated via
  * CSS custom variables against the current model's automatic compaction baseline,
  * dynamically ordered from largest to smallest segment.
  */
@@ -9,7 +9,14 @@ import { h, patchAttr, patchClasses, patchStyleVar } from '../../core/domPatch.j
 import { formatPctNumber, formatTokens } from '../../core/formatters.js';
 import { t } from '../../i18n/index.js';
 
+export const EXTRA_CONTEXT_CHANNELS = [
+  ['files','seg-user-input'], ['memory','seg-user-rules'], ['chat','seg-subagent-msg'],
+  ['upstream','seg-checkpoint'], ['cachedPrompt','seg-tool-results'],
+  ['freshPrompt','seg-user-input'], ['prompt','seg-system-prompt'],
+].map(([key,cls])=>({key,cls,labelKey:'ctx.ch.'+key,getVal:c=>Number(c[key+'Tokens'] || 0)}));
+
 const SEGMENT_DEFS = [
+  ...EXTRA_CONTEXT_CHANNELS,
   { key: 'unclassified', labelKey: 'ctx.unclassified', cls: 'seg-assistant', getVal: c => Number(c.unclassifiedTokens || 0) },
   { key: 'assistant', labelKey: 'ctx.ch.assistant', cls: 'seg-assistant', getVal: (c) => Number(c.assistantTokens || 0) },
   { key: 'toolResults', labelKey: 'ctx.ch.toolResults', cls: 'seg-tool-results', getVal: (c) => Number(c.toolResultsTokens || 0) },
@@ -34,7 +41,7 @@ export const ContextSegmentMeter = defineComponent({
     let slotMeta = SEGMENT_DEFS.map(() => null);
     let currentHoveredKey = '';
 
-    // 固定 10 个位置槽位节点，不通过 appendChild 移动 DOM，防止浏览器中断 CSS transition 动画
+    // 固定槽位节点，不通过 appendChild 移动 DOM，防止浏览器中断 CSS transition 动画
     const slotEls = SEGMENT_DEFS.map((def, idx) =>
       h('div', {
         className: `progress-seg ${def.cls}`,

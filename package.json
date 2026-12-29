@@ -6,6 +6,8 @@
   "license": "GPL-3.0-only",
   "engines": { "node": ">=22.12" },
   "scripts": {
+    "start": "node scripts/watch.mjs",
+    "sync:agy": "node scripts/sync-agy.mjs",
     "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs"
   }

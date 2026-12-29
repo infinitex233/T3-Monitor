@@ -6,6 +6,7 @@ import {
   WINDOW_OVERLAY_METHODS,
 } from '../../../shared/window-bridge-protocol.mjs';
 import { App } from '../../App.js';
+import { onMonitorEscape } from '../../escape.js';
 import {
   PANEL_SCALE_FACTORS,
   applyAppearanceToRoot,
@@ -133,15 +134,10 @@ export function measureNaturalStepTableWidth(tableEl, pane = null, popoverEl = n
     }
   }
 }
-const LEGACY_TOPBAR_SLOTS_SIG = 'tps,ttft,context';
-const REALTIME_TOPBAR_SLOTS = Object.freeze(['tps', 'ttft', 'cache_hit', 'context']);
 const FLOATING_SUMMARY_SLOTS = Object.freeze(['tps', 'context']);
 
 function resolveEffectiveTopbarSlots(rawSlots) {
-  const normalized = normalizeClientTopbarSlots(rawSlots);
-  return normalized.join(',') === LEGACY_TOPBAR_SLOTS_SIG
-    ? [...REALTIME_TOPBAR_SLOTS]
-    : normalized;
+  return normalizeClientTopbarSlots(rawSlots);
 }
 
 function resolveEffectiveHoverModules(rawModules) {
@@ -154,14 +150,29 @@ export function mountWindowOverlay(slot, stylesCss) {
 
   const resolveRuntimeDockTarget = () => ({ kind: 'composer', titlebar: slot, targetContainer: slot });
   const isDockPlacementSynced = () => slot.isConnected && capsuleHost.parentNode === slot;
-  const measureAvailableTitlebarWidth = () => slot.getBoundingClientRect().width - 20;
+  const footer = slot.closest('[data-chat-composer-footer]') || slot.parentElement;
+  const measureAvailableTitlebarWidth = () => {
+    const start = slot.getBoundingClientRect().left;
+    let end = footer.getBoundingClientRect().right;
+    // The host flexes the controls wrapper across all remaining space. Only
+    // visible interactive children consume that space. Never measure our slot.
+    for (const item of footer.querySelectorAll('button,[role="button"],[data-model],select')) {
+      if (slot.contains(item) || item.closest('[aria-hidden="true"]')) continue;
+      const box = item.getBoundingClientRect();
+      if (box.width && box.height && box.right > start && getComputedStyle(item).visibility==='visible')
+        end = Math.min(end,box.left);
+    }
+    return Math.max(0,end-start-6);
+  };
   const getLeftSidebarRightEdge = () => 0;
   function ensureCapsuleDocked() {
     if (disposed || !slot.isConnected) return false;
     if (capsuleHost.parentNode !== slot) slot.appendChild(capsuleHost);
     if (!portalHost.isConnected) document.body.appendChild(portalHost);
     appliedDockTarget = resolveRuntimeDockTarget();
-    resizeObserver?.observe(slot);
+    resizeObserver?.observe(footer);
+    for (const item of footer.querySelectorAll('[data-chat-composer-footer-controls],button,[role="button"]'))
+      if (!slot.contains(item)) resizeObserver?.observe(item);
     updateResponsiveLayout(appliedDockTarget);
     return true;
   }
@@ -1232,23 +1243,23 @@ export function mountWindowOverlay(slot, stylesCss) {
     if (disposed || lastAppliedMountMode === 'floating' || lastAppliedMountMode === 'sidebar') return;
     const dockTarget = dockOverride === undefined ? resolveRuntimeDockTarget() : dockOverride;
     const avail = measureAvailableTitlebarWidth(dockTarget);
-    const curTel = telemetryStore.getState().telemetry;
-    const showMulti = curTel?.settings?.showTopbarMultiSession !== false;
-    const curUpdateMode = normalizeClientUpdateMode(
-      curTel?.settings?.pluginUpdateMode,
-      curTel?.settings?.autoUpdatePlugin
-    );
-    const hasUpdate = Boolean(curTel?.cloudStatus?.updateAvailable) && curUpdateMode !== 'off';
-    const slotCount = resolveEffectiveTopbarSlots(curTel?.settings?.topbarCapsuleSlots).length;
-    const nextMode = computeCapsuleLayoutMode(avail, layoutMode, {
-      showMulti,
-      hasUpdate,
-      slotCount,
-    });
-    if (nextMode !== layoutMode) {
-      layoutMode = nextMode;
-      capsuleHost.setAttribute('data-layout', layoutMode);
+    // Re-measure intrinsic content on every expansion. The zero-width anchor
+    // leaves T3's own folding algorithm and the composer height unaffected.
+    multiBtn.removeAttribute('data-trim');
+    const parts = [...capsuleShadow.querySelectorAll('.wm-cap-slot,.wm-sep,.wm-multi-label')];
+    for (const part of parts) part.removeAttribute('data-trim');
+    capsuleHost.style.visibility = '';
+    const fits = () => capsuleHost.getBoundingClientRect().width + 4 <= avail;
+    for (let rank=5;rank>=2 && !fits();rank--) {
+      for (const part of parts) {
+        if (Number(part.dataset.visRank || part.dataset.sepForRank)===rank)
+          part.setAttribute('data-trim','');
+      }
     }
+    if (!fits()) multiLabel.setAttribute('data-trim','');
+    if (!fits()) multiBtn.setAttribute('data-trim','');
+    else multiBtn.removeAttribute('data-trim');
+    if (!fits()) capsuleHost.style.visibility='hidden';
     if (popoverOpen || tooltipOpen || multiOpen) {
       positionFloatingElements();
     }
@@ -1601,6 +1612,7 @@ export function mountWindowOverlay(slot, stylesCss) {
             : t('capsule.hoverUpdateHintTopbarGeneric')
       );
     }
+    updateResponsiveLayout();
     if (showUpdatePrompt !== lastShowUpdate) {
       lastShowUpdate = showUpdatePrompt;
       updateResponsiveLayout();
@@ -1723,17 +1735,13 @@ export function mountWindowOverlay(slot, stylesCss) {
     }
   };
 
-  const onDocKeyDown = (e) => {
-    if (floating) return;
-    if (e.key === 'Escape' && !e.defaultPrevented) {
-      if (popoverOpen) {
-        setPopoverOpen(false);
-      }
-      if (multiOpen) {
-        setMultiOpen(false);
-      }
-    }
-  };
+  const offEscape = onMonitorEscape(() => {
+    if (floating || !(popoverOpen || multiOpen || tooltipOpen)) return false;
+    if (popoverOpen) setPopoverOpen(false);
+    if (multiOpen) setMultiOpen(false);
+    if (tooltipOpen) setTooltipOpen(false);
+    return true;
+  });
 
   const onWindowPointerMove = (e) => recordPointerCoords(e);
   const onWindowBlur = () => {
@@ -1878,7 +1886,6 @@ export function mountWindowOverlay(slot, stylesCss) {
   }
 
   document.addEventListener?.('mousedown', onDocMouseDown, true);
-  document.addEventListener?.('keydown', onDocKeyDown);
   document.addEventListener?.('focusin', onDocFocusIn);
   document.addEventListener?.('visibilitychange', onVisibilityChange);
   window.addEventListener?.('pointermove', onWindowPointerMove, { passive: true });
@@ -1995,7 +2002,7 @@ export function mountWindowOverlay(slot, stylesCss) {
       colorSchemeMql = null;
       onColorSchemeChange = null;
       document.removeEventListener?.('mousedown', onDocMouseDown, true);
-      document.removeEventListener?.('keydown', onDocKeyDown);
+      offEscape();
       document.removeEventListener?.('focusin', onDocFocusIn);
       document.removeEventListener?.('visibilitychange', onVisibilityChange);
       window.removeEventListener?.('pointermove', onWindowPointerMove);

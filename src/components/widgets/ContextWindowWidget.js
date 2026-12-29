@@ -23,7 +23,7 @@ import {
   resolveScopedConversation,
 } from '../../store/telemetryStore.js';
 import { uiStore } from '../../store/uiStore.js';
-import { ContextSegmentMeter } from '../ui/ContextSegmentMeter.js';
+import { ContextSegmentMeter, EXTRA_CONTEXT_CHANNELS } from '../ui/ContextSegmentMeter.js';
 
 const CTX_PILL_BASE_PAD_PX = 14;
 const CTX_CJK_CHAR_PX = 11;
@@ -40,9 +40,14 @@ function estimateCtxPillWidth(text, withChevron = false) {
 }
 
 /**
- * 10 通道上下文窗口构成定义（通过动态 getter 自动跟随当前激活语言）。
+ * 上下文窗口构成定义（通过动态 getter 自动跟随当前激活语言）。
  */
 export const CTX_CHANNEL_DEFS = [
+  ...EXTRA_CONTEXT_CHANNELS.map(({key,cls,labelKey,getVal})=>({
+    key,segClass:cls,getValue:getVal,
+    get label() { return t(labelKey); },
+    get title() { return t(labelKey+'Title'); },
+  })),
   {
     key: 'unclassified', segClass: 'seg-assistant',
     get label() { return t('ctx.unclassified'); },
@@ -393,6 +398,7 @@ export const ContextWindowWidget = defineComponent({
 
       const active = scopedConv || data?.activeConversation || {};
       const ctx = ctxAgent?.context || active.context || {};
+      patchAttr(titleTextEl,'title',ctx.source==='magpie' ? t('ctx.magpie') : null);
 
       patchAttr(ctxAgentBadge, 'hidden', !(hasSubagents && ctxAgent));
       if (hasSubagents && ctxAgent) {

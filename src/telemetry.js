@@ -1,4 +1,6 @@
-import { estimate } from './pricing.js';
+import { speedMetric, summarizeSpeed, summarizeTtft } from '../trajectory-metrics.mjs';
+import { contextWindow } from './context.js';
+import { estimate, identify } from './pricing.js';
 
 // T3 provider turns and context snapshots have different scopes. A context
 // snapshot describes a single prompt and must never enter the usage ledger.
@@ -24,88 +26,122 @@ function add(target, row) {
   target.cacheHitPct = pct(target.cacheReadTokens, target.cacheReadTokens + target.inputTokens);
   return target;
 }
-const mean = values => values.length ? values.reduce((a,b) => a + b, 0) / values.length : null;
+function activity(thread, projection, start) {
+  const item = projection?.turnItems?.findLast(i=>['running','in_progress','pending'].includes(i.status));
+  const waitingApproval = !!(thread?.pendingRuntimeRequest || thread?.pendingApprovalCount);
+  const key = {command_execution:'run_command',dynamic_tool:'tool_call',file_change:'edit_file',
+    web_search:'search_web',reasoning:'thinking',assistant_message:'responding',subagent:'waiting_subagent',
+    file_search:'find_file',context_compaction:'compacting'}[item?.type];
+  const status = thread?.activityRunStatus || thread?.status;
+  const actionKey = thread?.pendingUserInputCount ? 'ask_question' : status==='waiting' ? 'waiting'
+    : key || (status==='starting' ? 'starting' : 'running');
+  return {phase:actionKey,actionKey,waitingApproval,startedAtMs:start,
+    detail:thread?.modelSelection?.model,signature:actionKey+':'+start};
+}
 
-export function conversation({ thread, threadId, projection, context }, now = Date.now()) {
-  const cascadeId = thread?.id || threadId || '';
-  const p = projection?.thread?.id === cascadeId ? projection : null;
+export function validTurns(p) {
   const rolled = new Set(p?.runs?.filter(r => r.status === 'rolled_back').map(r => r.id));
   const runs = new Map(p?.attempts?.map(a => [a.id, a.runId]));
-  const replies = new Map();
-  for (const m of p?.messages || []) {
-    if (m.role !== 'assistant' || !m.runId || !m.text) continue;
-    const list = replies.get(m.runId) || [];
-    list.push({ time: time(m.createdAt), length: m.text.length });
-    replies.set(m.runId, list);
-  }
-  const total = empty();
-  const steps = [];
-  let cacheKnown = true;
-  let lastContext;
   const seen = new Set();
-  for (const turn of p?.providerTurns || []) {
-    const run = runs.get(turn.runAttemptId);
-    const usage = turn.turnTokenUsage;
-    if (turn.promptDropped || rolled.has(run) || usage?.localCommand || seen.has(turn.id)) continue;
+  return (p?.providerTurns || []).filter(turn=>{
+    if (turn.promptDropped || rolled.has(runs.get(turn.runAttemptId)) ||
+        turn.turnTokenUsage?.localCommand || seen.has(turn.id)) return false;
     seen.add(turn.id);
-    if (turn.tokenUsage && (!p.thread.activeProviderThreadId || turn.providerThreadId === p.thread.activeProviderThreadId)) {
-      lastContext = turn.tokenUsage;
-    }
-    const start = time(turn.startedAt);
-    const end = time(turn.completedAt);
-    const running = turn.status === 'running';
-    const stop = end || (running ? now : 0);
-    const messages = (replies.get(run) || []).filter(m => start && m.time >= start && m.time <= stop);
-    const first = messages.length ? Math.min(...messages.map(m => m.time)) : 0;
-    const input = count(usage?.inputTokens);
-    const out = count(usage?.outputTokens);
-    const tokens = split(input, usage?.cachedInputTokens, out, usage?.reasoningTokens);
-    if (input && usage?.cachedInputTokens == null) cacheKnown = false;
-    add(total, tokens);
-    const model = turn.model || usage?.models?.[0] || thread?.modelSelection?.model || '—';
-    const estimated = running && !out ? messages.reduce((n,m) => n + m.length, 0) / 4 : 0;
-    const elapsed = first && stop > first ? (stop - first) / 1000 : 0;
-    steps.push({
-      ...tokens, cascadeId, stepIndex: steps.length + 1, createdAtMs: start, completedAtMs: end,
-      modelLabel: model, modelShort: model, modelUpstream: model, isRunning: running,
-      usageKnown: usage?.usageStatus === 'complete', status: turn.status,
-      contextTokens: turn.tokenUsage?.usedTokens ?? null, ...estimate(model, usage, start),
-      ttftSec: first > start ? (first - start) / 1000 : null,
-      totalDurationSec: start && stop > start ? (stop - start) / 1000 : null,
-      tokPerSec: elapsed >= 0.25 && (out || estimated) ? (out || estimated) / elapsed : null,
-      cacheHitPct: pct(usage?.cachedInputTokens, input),
-    });
+    return true;
+  });
+}
+
+// Provider arrays are immutable snapshots. Keep unchanged historical rows across
+// live projection updates, but always recheck the final turn counters first.
+const memo = new WeakMap();
+const forSpeed = r => r.decodeStartSec == null || r.decodeStartSec === r.nativeTtftSec
+  ? r : {...r,nativeTtftSec:r.decodeStartSec};
+function requestSteps(turn, records, cascadeId, model) {
+  const usage=turn.turnTokenUsage;
+  const running = turn.status==='running';
+  // Reject stale/incomplete local files when T3 has final counters.
+  const detailed = records?.length && (usage?.usageStatus!=='complete' ||
+    (records.reduce((sum,r)=>sum+r.inputTokens+r.cacheReadTokens,0)===usage.inputTokens &&
+     records.reduce((sum,r)=>sum+r.outputTokens,0)===usage.outputTokens));
+  const cached = detailed && memo.get(records);
+  if (cached && cached.turn === turn.id && cached.cascadeId === cascadeId &&
+      cached.status === turn.status && cached.model === model) return cached.rows;
+  const rows = (detailed ? records : [null]).map(native=>{
+    const u = native ? {inputTokens:native.inputTokens+native.cacheReadTokens,cachedInputTokens:native.cacheReadTokens,
+      cacheCreationTokens:native.cacheCreationTokens, outputTokens:native.outputTokens,
+      reasoningTokens:native.thinkingTokens, usageStatus:native.isComplete?'complete':'partial'} : usage;
+    const start = native?.createdAtMs || time(turn.startedAt);
+    const end = native ? start+Math.round(native.totalDurationSec*1000) : time(turn.completedAt);
+    const input = count(u?.inputTokens);
+    const tokens = split(input,u?.cachedInputTokens,count(u?.outputTokens),u?.reasoningTokens);
+    const raw = native?.responseModel || native?.modelKey || model;
+    const identity = identify(raw,start,native?.source==='agy' ? native : undefined);
+    const {price,...labels} = identity;
+    const metric = native && speedMetric(forSpeed(native));
+    const ttft = native?.ttftSource==='unavailable' ? null : native?.nativeTtftSec;
+    const ttftSec = Number.isFinite(ttft) && ttft>=0 && ttft<=native.totalDurationSec+0.01 ? ttft : null;
+    return {...tokens,...labels,cascadeId,turnId:turn.id,createdAtMs:start,completedAtMs:end,
+      isRunning:!native && running,isComplete:native?.isComplete ?? !!end,
+      usageKnown:u?.usageStatus==='complete',status:turn.status,
+      granularity:native?'request':'turn',contextTokens:native?input:turn.tokenUsage?.usedTokens ?? null,
+      ...estimate(raw,u,start,!!native,undefined,identity),
+      ttftSec,nativeTtftSec:ttftSec,ttftSource:native?.ttftSource,
+      totalDurationSec:native?.totalDurationSec ?? (start && end>start ? (end-start)/1000 : null),
+      tokPerSec:metric?.value ?? null,selectedSpeedReason:metric?.reason || (!metric ? 'missing_ttft' : null),
+      cacheHitPct:pct(u?.cachedInputTokens,input),agentId:'main',isMain:true};
+  });
+  if (detailed) memo.set(records, {turn:turn.id,cascadeId,status:turn.status,model,rows});
+  return rows;
+}
+
+export function conversation({thread,threadId,projection,context,requests={}}, now=Date.now()) {
+  const cascadeId=thread?.id || threadId || '';
+  const p=projection?.thread?.id===cascadeId ? projection : null;
+  const turns=validTurns(p);
+  const steps=[],samples=[];
+  let lastContext;
+  for (const turn of turns) {
+    if (turn.tokenUsage && (!p.thread.activeProviderThreadId || turn.providerThreadId===p.thread.activeProviderThreadId))
+      lastContext=turn.tokenUsage;
+    const model=turn.model || turn.turnTokenUsage?.models?.[0] || thread?.modelSelection?.model || '—';
+    const rows=requestSteps(turn,requests[turn.id],cascadeId,model);
+    if (rows[0].granularity==='request') samples.push(...requests[turn.id]);
+    for (const row of rows) steps.push({...row,stepIndex:steps.length+1});
   }
-  steps.sort((a,b) => b.createdAtMs - a.createdAtMs || b.stepIndex - a.stepIndex);
-  const last = steps[0];
-  const rates = steps.map(s => s.tokPerSec).filter(Number.isFinite);
-  const delays = steps.map(s => s.ttftSec).filter(Number.isFinite);
-  const isRunning = Boolean(['preparing','starting','running','waiting'].includes(thread?.status) || last?.isRunning || thread?.latestRun?.status === 'running');
-  const ctx = p ? context ?? lastContext : null;
-  const used = ctx?.usedTokens;
-  const max = ctx?.maxTokens;
-  const unpriced = steps.filter(s => s.costUsd == null).length;
-  const sessionCost = ctx?.cost?.currency === 'USD' ? ctx.cost.amount :
-    steps.length && !unpriced ? steps.reduce((sum,s) => sum + s.costUsd, 0) : null;
+  steps.sort((a,b)=>b.createdAtMs-a.createdAtMs || b.stepIndex-a.stepIndex);
+  const last=steps[0], total=empty();
+  for (const step of steps) add(total,{...step,calls:1,unpricedCalls:Number(step.costUsd==null)});
+  const speedSummary=summarizeSpeed(samples.map(forSpeed));
+  const ttftSummary=summarizeTtft(samples.filter(s=>s.ttftSource!=='unavailable'));
+  const isRunning=!!(thread?.isRunning || ['preparing','starting','running','waiting'].includes(thread?.activityRunStatus || thread?.status) ||
+    turns.some(t=>t.status==='running') || thread?.latestRun?.status==='running');
+  const ctx=p ? context?.usedTokens != null && context.usedTokens===lastContext?.usedTokens
+    ? {...lastContext,...context} : context ?? lastContext : null;
+  const latest=last?.granularity==='request'
+    ? requests[last.turnId]?.findLast(r=>r.createdAtMs===last.createdAtMs) : null;
+  const window=contextWindow(ctx,latest);
+  const used=window.totalTokens,max=window.limitTokens;
+  const unpriced=total.unpricedCalls;
+  const subagents=subagentRows(p);
+  const recent=steps.find(s=>s.tokPerSec && s.modelUpstream===last.modelUpstream &&
+    s.turnId===last.turnId && now>=s.completedAtMs && now-s.completedAtMs<=120000);
   return {
-    ...total, cascadeId, title: thread?.title || p?.thread.title || 'T3 Code',
-    agentId: 'main', isMain: true, isRunning, isMainRunning: isRunning,
-    model: last?.modelLabel || thread?.modelSelection?.model, stepCount: steps.length,
-    recentSteps: steps, latestTokPerSec: last?.tokPerSec ?? null,
-    latestTtftSec: last?.ttftSec ?? null, avgTokPerSec: mean(rates),
-    speedSummary: { sampleCount: rates.length, avgTokPerSec: mean(rates) },
-    ttftSummary: { sampleCount: delays.length, avgSec: mean(delays) },
-    latestStepCostUsd: last?.costUsd ?? null, sessionCostUsd: sessionCost, sessionUnpricedCalls: unpriced,
-    hasReportedUsage: steps.some(s => s.usageKnown || s.totalTokens > 0),
-    latestCacheHitPct: last?.cacheHitPct ?? pct(ctx?.cachedInputTokens, ctx?.inputTokens),
-    sessionCacheHitPct: cacheKnown ? total.cacheHitPct : null,
-    latestPromptTokens: last?.inputTokens + last?.cacheReadTokens || ctx?.inputTokens,
-    context: { totalTokens: used ?? null, limitTokens: max, unclassifiedTokens: max ? used : null },
-    contextUsedPct: pct(used, max),
-    subagentCount: p?.subagents?.length || 0,
-    runningSubagentCount: thread?.runningSubagentCount || 0,
-    subagents: subagentRows(p),
-    mainActivity: isRunning ? { phase: 'thinking', startedAtMs: last?.createdAtMs } : null,
+    ...total,cascadeId,title:thread?.title || p?.thread.title || 'T3 Code',
+    agentId:'main',isMain:true,isRunning,isMainRunning:isRunning,loading:!!cascadeId && !p,
+    model:last?.modelLabel || thread?.modelSelection?.model,stepCount:p ? steps.length : undefined,
+    recentSteps:steps,latestTokPerSec:isRunning && recent!==last ? null : last?.tokPerSec ?? null,
+    lastKnownTokPerSec:isRunning ? recent?.tokPerSec ?? null : null,
+    latestTtftSec:last?.ttftSec ?? null,
+    avgTokPerSec:speedSummary.avgTokPerSec,speedSummary,ttftSummary,
+    latestSpeedReason:last?.selectedSpeedReason,
+    latestStepCostUsd:last?.costUsd ?? null,sessionCostUsd:steps.length>unpriced ? total.costUsd : null,
+    sessionUnpricedCalls:unpriced,hasReportedUsage:steps.some(s=>s.usageKnown || s.totalTokens>0),
+    latestCacheHitPct:last?.cacheHitPct ?? pct(ctx?.cachedInputTokens,ctx?.inputTokens),
+    sessionCacheHitPct:steps.some(s=>s.cacheHitPct==null && s.inputTokens>0) ? null : total.cacheHitPct,
+    latestPromptTokens:ctx?.inputTokens ?? (last?.granularity==='request'?last.inputTokens+last.cacheReadTokens:null),
+    context:window,contextUsedPct:pct(used,max),
+    subagentCount:subagents.length,runningSubagentCount:thread?.runningSubagentCount ?? subagents.filter(s=>s.isRunning).length,
+    subagents,mainActivity:isRunning ? activity(thread,p,time(turns.at(-1)?.startedAt)) : null,
   };
 }
 
@@ -191,18 +227,17 @@ export function subagentRows(projection) {
   }));
 }
 
-export function threadDirectory(threads) {
+export function threadDirectory(threads, summaries = {}, projects = new Map()) {
   const map = new Map();
-  for (const t of threads) {
+  for (const t of [...threads].sort((a,b)=>time(b.updatedAt)-time(a.updatedAt))) {
     if (t.archivedAt || t.deletedAt) continue;
     const status = t.activityRunStatus || t.status;
     const isRunning = ['preparing','starting','running','waiting'].includes(status);
     map.set(t.id, {
       title:t.title, cascadeId:t.id, isRunning, isMainRunning:isRunning,
-      runningSubagentCount:t.runningSubagentCount || 0, subagentCount:t.runningSubagentCount || 0,
-      mainActivity:isRunning ? {phase:status === 'waiting' ? 'waiting' : 'thinking',
-        detail:t.modelSelection?.model, startedAtMs:time(t.activityRunStartedAt || t.latestRun?.startedAt),
-        waitingApproval:!!t.pendingRuntimeRequest, signature:status} : null,
+      runningSubagentCount:t.runningSubagentCount || 0,modelSelection:t.modelSelection,
+      stepCount:summaries[t.id]?.stepCount, updatedAtMs:time(t.updatedAt), workspaceName:projects.get(t.projectId) || t.workspaceName,
+      mainActivity:isRunning ? activity(t,null,time(t.activityRunStartedAt || t.latestRun?.startedAt)) : null,
     });
   }
   return map;

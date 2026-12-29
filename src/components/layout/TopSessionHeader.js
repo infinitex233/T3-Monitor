@@ -33,6 +33,7 @@ function compactInlineUuids(text) {
 
 function formatCompactConvStepsMeta(c) {
   if (!c) return '';
+  if (c.stepCount == null) return '—';
   const main = Number(c.stepCount || 0);
   const totalSubs = Number(c.subagentCount || 0);
   const swarm = Number(c.swarmCount || 0);
@@ -303,7 +304,7 @@ export const TopSessionHeader = defineComponent({
           const rawTitle = c.title || c.cascadeId.slice(0, 8);
           const cleanLabel = compactInlineUuids(rawTitle);
           const wsName = String(c?.workspaceName || '').trim();
-          const optTitle = formatConvOptionTitle(c);
+          const optTitle = [formatConvOptionTitle(c),c.updatedAtMs ? new Date(c.updatedAtMs).toLocaleString() : ''].filter(Boolean).join(' · ');
           return {
             value: c.cascadeId,
             label: cleanLabel,

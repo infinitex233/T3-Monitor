@@ -1,3 +1,4 @@
+import { nativeHistory } from './native.js';
 import { mountWindowOverlay } from './components/layout/WindowOverlayShell.js';
 import { telemetryStore, acceptThread, acceptUsage } from './store/telemetryStore.js';
 import { getVisibleMonitorView, uiStore } from './store/uiStore.js';
@@ -23,7 +24,7 @@ export function attach(root) {
     handle?.dispose();
     current = next;
     if (next) {
-      next.style.display = 'inline-flex';
+      next.style.cssText = 'display:flex;position:relative;flex:0 0 0;width:0;height:0;overflow:visible';
       next.style.alignItems = 'center';
       next.style.minWidth = '0';
       handle = mountWindowOverlay(next, styles);
@@ -69,7 +70,7 @@ export function useT3Monitor(React, useQuery, server, snapshot) {
   React.useEffect(() => {
     if (!root) return;
     const refresh = () => {
-      if (request) result.refresh();
+      if (!request) latest.update?.();
       setTick(n => n+1);
     };
     const off = telemetryStore.subscribe(s => s.refresh, refresh, {immediate:false});
@@ -84,9 +85,14 @@ export function watchThreads(ref) {
   const {registry, details, shells, environmentId, threadId, thread} = ref.current;
   const route = thread?.id || threadId;
   const list = shells.environmentThreadsAtom(environmentId);
-  let directory, currentRows, timer, disposed = false;
+  let directory, currentRows, timer, disposed = false, summaries = {};
   let selected = '', dropDetail = () => {};
   let activeAtom, selectedAtom;
+  const native = nativeHistory(environmentId,()=>[route,selected],next=>{
+    summaries=next;
+    directory=null;
+    schedule();
+  });
   const atomFor = id => details.threadAtom({environmentId, threadId:id});
   function render() {
     if (disposed) return;
@@ -97,19 +103,20 @@ export function watchThreads(ref) {
       const rows = registry.get(list);
       if (rows !== currentRows || !directory) {
         currentRows = rows;
-        directory = threadDirectory(rows || []);
+        directory = threadDirectory(rows || [], summaries);
       }
       const id = telemetryStore.getState().selectedConversationId;
       const choice = id !== route && directory.has(id) ? id : '';
       if (choice !== selected) {
         dropDetail();
         selected = choice;
+        native.sync();
         selectedAtom = selected && atomFor(selected);
         dropDetail = selectedAtom ? registry.subscribe(selectedAtom, schedule) : () => {};
       }
       const projection = activeAtom && registry.get(activeAtom)?.projection;
-      acceptThread({...snapshot, directory, projection:projection || snapshot.projection,
-        selected: selected && {threadId:selected, thread:{id:selected,title:directory.get(selected).title},
+      acceptThread({...snapshot, directory, requests:native.records(route), projection:projection || snapshot.projection,
+        selected: selected && {threadId:selected, requests:native.records(selected),thread:{...directory.get(selected),id:selected},
           projection:registry.get(selectedAtom)?.projection}});
     } catch (error) { console.error('T3 Monitor thread update failed', error); }
   }
@@ -118,8 +125,13 @@ export function watchThreads(ref) {
   }
   if (route && ref.current.projection) activeAtom = atomFor(route);
   let offActive = activeAtom ? registry.subscribe(activeAtom, schedule) : null;
+  // Long-running tools can be silent past the lifetime of a speed sample.
+  const expiry = setInterval(() => {
+    const current = telemetryStore.getState().telemetry?.activeConversation;
+    if (current?.isRunning && (current.latestTokPerSec || current.lastKnownTokPerSec)) schedule();
+  }, 10000);
   const offList = registry.subscribe(list, schedule);
-  const offChoice = telemetryStore.subscribe(s => [s.selectedConversationId, s.refresh], schedule, {immediate:false});
+  const offChoice = telemetryStore.subscribe(s => [s.selectedConversationId, s.refresh], ()=>{schedule();native.sync();}, {immediate:false});
   document.addEventListener('visibilitychange', schedule);
   ref.update = () => {
     if (!offActive && route && ref.current.projection) {
@@ -129,8 +141,11 @@ export function watchThreads(ref) {
     schedule();
   };
   render();
+  native.sync();
   return () => {
     disposed = true;
+    native.dispose();
+    clearInterval(expiry);
     clearTimeout(timer);
     offList(); offActive?.(); offChoice(); dropDetail();
     document.removeEventListener('visibilitychange', schedule);

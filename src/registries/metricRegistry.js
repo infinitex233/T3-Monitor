@@ -160,7 +160,7 @@ export function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumf
       textClass: 'wm-slot-text wm-ttft-text',
       showRing: false,
       dashOffset: ringCircumference,
-      text: valid ? formatCompactCapsuleTtft(numVal) : '--s',
+      text: valid ? formatCompactCapsuleTtft(numVal) : '—',
       toneClass,
       running: false,
       warn: toneClass === 'tone-warn',
