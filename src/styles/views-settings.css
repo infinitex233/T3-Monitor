@@ -1,0 +1,335 @@
+/* 偏好设置、主题色选择器与桥接状态提示样式。 */
+
+.settings-view-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow: hidden;
+}
+
+.settings-tab-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: 2px;
+}
+
+.settings-compact-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-version-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.settings-version-logo {
+  flex: 0 0 auto;
+  display: block;
+}
+
+/* --- 主题色色卡选择器 (ThemeColorPicker) --- */
+.theme-color-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.theme-host-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: calc(24px * var(--ui-font-scale, 1));
+  padding: 2px 9px;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-instant) var(--ease-fast),
+    color var(--dur-instant) var(--ease-fast),
+    border-color var(--dur-instant) var(--ease-fast);
+}
+
+.theme-host-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.theme-host-chip.is-active {
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary-border);
+  font-weight: 600;
+}
+
+.theme-swatch-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.theme-swatch-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid color-mix(in srgb, var(--text-primary) 18%, transparent);
+  background: var(--swatch-color, var(--accent-primary));
+  color: #ffffff;
+  cursor: pointer;
+  transition:
+    transform var(--dur-instant) var(--ease-fast),
+    box-shadow var(--dur-instant) var(--ease-fast),
+    border-color var(--dur-instant) var(--ease-fast);
+}
+
+.theme-swatch-btn:hover {
+  transform: scale(1.08);
+}
+
+.theme-swatch-btn.is-active {
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--swatch-color, var(--accent-primary)) 32%, transparent);
+}
+
+.theme-swatch-btn .svg-icon {
+  stroke-width: 2.5;
+}
+
+/* --- 调用明细表预览容器 --- */
+.step-table-preview-host {
+  position: relative;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs);
+  background: var(--surface-panel);
+  overflow: hidden;
+}
+
+.step-table-preview-host .data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+@keyframes anim-icon-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.icon-btn.is-spinning .svg-icon {
+  animation: anim-icon-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn.is-spinning .svg-icon {
+    animation: none !important;
+  }
+}
+
+.btn-danger-confirm {
+  color: var(--metric-danger) !important;
+  border-color: color-mix(in srgb, var(--metric-danger) 55%, var(--border-hairline)) !important;
+  background: color-mix(in srgb, var(--metric-danger) 11%, var(--surface-panel)) !important;
+  font-weight: 600;
+}
+
+/* 设置页卡片头部右侧状态提示（长路径自动单行省略，防止把左侧标题挤成 0px 造成文字重叠） */
+.settings-panel-header > .panel-title {
+  flex: 0 0 auto;
+}
+
+.settings-panel-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: var(--fs-md);
+}
+
+/* --- CDP / 双栖桥接端口诊断与一键重拉卡片 (.settings-bridge-notice) --- */
+.app-bridge-banner-slot {
+  padding: 0 var(--space-4) var(--space-2);
+  flex-shrink: 0;
+}
+
+.app-bridge-banner-slot[hidden] {
+  display: none !important;
+}
+
+.settings-bridge-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-xs);
+  border: 1px solid color-mix(in srgb, var(--metric-warn) 42%, var(--border-hairline));
+  background: color-mix(in srgb, var(--surface-panel) 89%, var(--metric-warn) 7%);
+}
+
+.settings-bridge-notice.is-restart {
+  border-color: color-mix(in srgb, var(--metric-info) 42%, var(--border-hairline));
+  background: color-mix(in srgb, var(--surface-panel) 89%, var(--metric-info) 7%);
+}
+
+.settings-bridge-notice[hidden] {
+  display: none !important;
+}
+
+.settings-bridge-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  color: var(--metric-warn);
+}
+
+.settings-bridge-head-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-bridge-notice.is-restart .settings-bridge-head,
+.settings-bridge-notice.is-restart .settings-bridge-icon,
+.settings-bridge-notice.is-restart .settings-bridge-title {
+  color: var(--metric-info);
+}
+
+.settings-bridge-icon {
+  color: var(--metric-warn);
+  flex-shrink: 0;
+}
+
+.settings-bridge-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--metric-warn);
+}
+
+.settings-bridge-dismiss-btn {
+  padding: 2px 4px;
+  min-height: 20px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.settings-bridge-desc {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.48;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.settings-bridge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.settings-bridge-relaunch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: calc(24px * var(--ui-font-scale, 1));
+  padding: 2px var(--space-3);
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--accent-primary-border);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+  transition:
+    background-color var(--dur-instant) var(--ease-fast),
+    opacity var(--dur-instant) var(--ease-fast);
+}
+
+.settings-bridge-relaunch-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary) 20%, transparent);
+}
+
+.settings-bridge-relaunch-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.settings-bridge-relaunch-btn[hidden] {
+  display: none !important;
+}
+
+.settings-bridge-relaunch-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-bridge-copy-btn {
+  min-height: calc(24px * var(--ui-font-scale, 1));
+  padding: 2px var(--space-3);
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  max-width: 100%;
+}
+
+.settings-bridge-copy-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-mount-diag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px var(--space-3);
+  margin-top: 2px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.settings-mount-diag.is-warn {
+  border-color: color-mix(in srgb, var(--metric-warn) 38%, var(--border-hairline));
+  background: color-mix(in srgb, var(--surface-panel) 92%, var(--metric-warn) 6%);
+  color: var(--text-primary);
+}
+
+.settings-mount-diag[hidden] {
+  display: none !important;
+}
+
+.settings-mount-diag-text {
+  min-width: 0;
+  word-break: break-word;
+}

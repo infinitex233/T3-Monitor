@@ -1,0 +1,3059 @@
+// AGY Monitor GPL-3.0 pricing snapshot 2026.12.26.1. USD per million tokens.
+export const rates = {
+  "gemini-pro-orchestrator": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "orch-carbon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "orchestrator-carbon": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "orch-carbon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-pro-orchestrator-argon": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "orch-argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "orchestrator-argon": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "orch-argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-pro-orchestrator-neon": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "orch-neon",
+    "family": "Gemini"
+  },
+  "orchestrator-neon": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "orch-neon",
+    "family": "Gemini"
+  },
+  "orchestrator-worker-neon": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "gemini-neon-worker-agy": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "gemini-4-neon-worker-agy": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "orchestrator-worker-helium": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-helium-worker-agy": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-worker-agy": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "orchestrator-opus-5-5": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "orch-opus-5.5",
+    "family": "Claude"
+  },
+  "orchestrator-claude-opus-5-5": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "orch-opus-5.5",
+    "family": "Claude"
+  },
+  "claude-opus-5-5-orchestrator": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "orch-opus-5.5",
+    "family": "Claude"
+  },
+  "gemini-4-carbon-xhigh": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon-xhigh",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-carbon-high": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon-high",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-carbon-medium": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-carbon-low": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon-low",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-carbon-tiered": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-carbon": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-carbon-xhigh": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon-xhigh",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-carbon-high": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon-high",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-carbon-medium": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-carbon-low": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon-low",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-carbon-tiered": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-carbon": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "carbon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-argon-high": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon-high",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-argon-medium": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-argon-low": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon-low",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-argon-b": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-argon-f": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-argon-trial": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-argon-disabled": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-argon": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-argon-high": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon-high",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-argon-medium": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-argon-low": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon-low",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-argon-b": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-argon-f": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-argon-trial": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-argon-disabled": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-argon": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "argon",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "input": 4,
+        "cache": 0.2,
+        "output": 20
+      }
+    ]
+  },
+  "gemini-4-neon-xhigh": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon-xhigh",
+    "family": "Gemini"
+  },
+  "gemini-4-neon-high": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon-high",
+    "family": "Gemini"
+  },
+  "gemini-4-neon-medium": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "gemini-4-neon-low": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon-low",
+    "family": "Gemini"
+  },
+  "gemini-4-neon-tiered": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "gemini-4-neon": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "gemini-neon-xhigh": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon-xhigh",
+    "family": "Gemini"
+  },
+  "gemini-neon-high": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon-high",
+    "family": "Gemini"
+  },
+  "gemini-neon-medium": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "gemini-neon-low": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon-low",
+    "family": "Gemini"
+  },
+  "gemini-neon-tiered": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "gemini-neon": {
+    "input": 3,
+    "cache": 0.15,
+    "output": 15,
+    "short": "neon",
+    "family": "Gemini"
+  },
+  "gemini-4-hydrogen-xhigh": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen-xhigh",
+    "family": "Gemini"
+  },
+  "gemini-4-hydrogen-high": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen-high",
+    "family": "Gemini"
+  },
+  "gemini-4-hydrogen-medium": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-4-hydrogen-low": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen-low",
+    "family": "Gemini"
+  },
+  "gemini-4-hydrogen-tiered": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-4-hydrogen": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "orchestrator-worker-hydrogen": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-hydrogen-worker-agy": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-4-hydrogen-worker-agy": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-flash-worker-agy": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-hydrogen-xhigh": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen-xhigh",
+    "family": "Gemini"
+  },
+  "gemini-hydrogen-high": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen-high",
+    "family": "Gemini"
+  },
+  "gemini-hydrogen-medium": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-hydrogen-low": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen-low",
+    "family": "Gemini"
+  },
+  "gemini-hydrogen-tiered": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-hydrogen": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "hydrogen",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-max": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-max",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-xhigh": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-xhigh",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-high": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-high",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-medium": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-low": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-low",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-minimal": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-minimal",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-tiered": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-4-helium-preview": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-4-helium": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-helium-max": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-max",
+    "family": "Gemini"
+  },
+  "gemini-helium-xhigh": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-xhigh",
+    "family": "Gemini"
+  },
+  "gemini-helium-high": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-high",
+    "family": "Gemini"
+  },
+  "gemini-helium-medium": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-helium-low": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-low",
+    "family": "Gemini"
+  },
+  "gemini-helium-minimal": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium-minimal",
+    "family": "Gemini"
+  },
+  "gemini-helium-tiered": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-helium-preview": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-helium": {
+    "input": 1.5,
+    "cache": 0.075,
+    "output": 7.5,
+    "short": "helium",
+    "family": "Gemini"
+  },
+  "gemini-4-helix-high": {
+    "input": 0.3,
+    "cache": 0.015,
+    "output": 2.5,
+    "short": "helix-high",
+    "family": "Gemini"
+  },
+  "gemini-4-helix-medium": {
+    "input": 0.3,
+    "cache": 0.015,
+    "output": 2.5,
+    "short": "helix",
+    "family": "Gemini"
+  },
+  "gemini-4-helix-low": {
+    "input": 0.3,
+    "cache": 0.015,
+    "output": 2.5,
+    "short": "helix-low",
+    "family": "Gemini"
+  },
+  "gemini-4-helix": {
+    "input": 0.3,
+    "cache": 0.015,
+    "output": 2.5,
+    "short": "helix",
+    "family": "Gemini"
+  },
+  "gemini-helix-high": {
+    "input": 0.3,
+    "cache": 0.015,
+    "output": 2.5,
+    "short": "helix-high",
+    "family": "Gemini"
+  },
+  "gemini-helix-medium": {
+    "input": 0.3,
+    "cache": 0.015,
+    "output": 2.5,
+    "short": "helix",
+    "family": "Gemini"
+  },
+  "gemini-helix-low": {
+    "input": 0.3,
+    "cache": 0.015,
+    "output": 2.5,
+    "short": "helix-low",
+    "family": "Gemini"
+  },
+  "gemini-helix": {
+    "input": 0.3,
+    "cache": 0.015,
+    "output": 2.5,
+    "short": "helix",
+    "family": "Gemini"
+  },
+  "gemini-3.8-flash-high": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.8-high",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.8-flash-medium": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.8",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.8-flash-low": {
+    "input": 0.3,
+    "cache": 0.03,
+    "output": 2.5,
+    "short": "flash-3.8-low",
+    "family": "Gemini"
+  },
+  "gemini-3.8-flash-tiered": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.8",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.8-flash-n": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.8",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.8-flash": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.8",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.7-flash-high": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.7-high",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.7-flash-medium": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.7",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.7-flash-low": {
+    "input": 0.3,
+    "cache": 0.03,
+    "output": 2.5,
+    "short": "flash-3.7-low",
+    "family": "Gemini"
+  },
+  "gemini-3.7-flash-tiered": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.7",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.7-flash-safety-le": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.7",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.7-flash": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.7",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.6-flash-high": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.6-high",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.6-flash-medium": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.6",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.6-flash-low": {
+    "input": 0.3,
+    "cache": 0.03,
+    "output": 2.5,
+    "short": "flash-3.6-low",
+    "family": "Gemini"
+  },
+  "gemini-3.6-flash": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.6",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.5-flash-high": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.5-high",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-10-08T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 9
+      },
+      {
+        "from": "2026-10-08T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.5-flash-medium": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.5",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-10-08T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 9
+      },
+      {
+        "from": "2026-10-08T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.5-flash-low": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.5-low",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-10-08T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 9
+      },
+      {
+        "from": "2026-10-08T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.5-flash-extra-low": {
+    "input": 0.3,
+    "cache": 0.03,
+    "output": 2.5,
+    "short": "flash-3.5-xlow",
+    "family": "Gemini"
+  },
+  "gemini-3.5-flash": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.5",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-10-08T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 9
+      },
+      {
+        "from": "2026-10-08T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3-flash-a": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.5",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-10-08T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 9
+      },
+      {
+        "from": "2026-10-08T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3-flash-b": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.5",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-10-08T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 9
+      },
+      {
+        "from": "2026-10-08T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3-flash-d": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.5",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-10-08T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 9
+      },
+      {
+        "from": "2026-10-08T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3-flash-agent": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "flash-3.5",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-10-08T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 9
+      },
+      {
+        "from": "2026-10-08T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-3.5-flash-lite": {
+    "input": 0.3,
+    "cache": 0.03,
+    "output": 2.5,
+    "short": "flash-3.5-lite",
+    "family": "Gemini"
+  },
+  "gemini-3.1-pro-high": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1-high",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-3.1-pro-low": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1-low",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-3.1-pro-low-thinking": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1-low",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-3.1-pro-preview": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-3.1-pro-preview-customtools": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-3.1-pro": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-pro-default": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-pro-agent": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-pro-b": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "pro-3.1",
+    "family": "Gemini",
+    "longContext": {
+      "threshold": 200000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gemini-3.1-flash-lite-preview": {
+    "input": 0.25,
+    "cache": 0.025,
+    "output": 1.5,
+    "short": "flash-3.1-lite",
+    "family": "Gemini"
+  },
+  "gemini-3.1-flash-lite": {
+    "input": 0.25,
+    "cache": 0.025,
+    "output": 1.5,
+    "short": "flash-3.1-lite",
+    "family": "Gemini"
+  },
+  "gemini-for-google-3.1-flash": {
+    "input": 0.5,
+    "cache": 0.05,
+    "output": 3,
+    "short": "flash-3.1",
+    "family": "Gemini"
+  },
+  "gemini-nano-banana-3": {
+    "input": 1.5,
+    "cache": 1.5,
+    "output": 7.5,
+    "imageOutput": 30,
+    "short": "nano-banana-3",
+    "family": "Gemini"
+  },
+  "nano-banana-3": {
+    "input": 1.5,
+    "cache": 1.5,
+    "output": 7.5,
+    "imageOutput": 30,
+    "short": "nano-banana-3",
+    "family": "Gemini"
+  },
+  "gemini-nano-banana-2.1": {
+    "input": 1.5,
+    "cache": 1.5,
+    "output": 7.5,
+    "imageOutput": 30,
+    "short": "nano-banana-2.1",
+    "family": "Gemini"
+  },
+  "nano-banana-2.1": {
+    "input": 1.5,
+    "cache": 1.5,
+    "output": 7.5,
+    "imageOutput": 30,
+    "short": "nano-banana-2.1",
+    "family": "Gemini"
+  },
+  "gemini-3.1-flash-image-preview": {
+    "input": 0.5,
+    "cache": 0.5,
+    "output": 3,
+    "imageOutput": 60,
+    "short": "flash-3.1-img",
+    "family": "Gemini"
+  },
+  "gemini-3.1-flash-image": {
+    "input": 0.5,
+    "cache": 0.5,
+    "output": 3,
+    "imageOutput": 60,
+    "short": "flash-3.1-img",
+    "family": "Gemini"
+  },
+  "gemini-3.1-flash-lite-image": {
+    "input": 0.25,
+    "cache": 0.25,
+    "output": 1.5,
+    "imageOutput": 30,
+    "short": "flash-3.1-lite-img",
+    "family": "Gemini"
+  },
+  "gemini-3-flash-preview": {
+    "input": 0.5,
+    "cache": 0.05,
+    "output": 3,
+    "short": "flash-3",
+    "family": "Gemini"
+  },
+  "gemini-3-flash-c": {
+    "input": 0.5,
+    "cache": 0.05,
+    "output": 3,
+    "short": "flash-3",
+    "family": "Gemini"
+  },
+  "gemini-3-flash": {
+    "input": 0.5,
+    "cache": 0.05,
+    "output": 3,
+    "short": "flash-3",
+    "family": "Gemini"
+  },
+  "gemini-3-pro-image-preview": {
+    "input": 2,
+    "cache": 2,
+    "output": 12,
+    "imageOutput": 120,
+    "short": "pro-3-img",
+    "family": "Gemini"
+  },
+  "gemini-3-pro-image": {
+    "input": 2,
+    "cache": 2,
+    "output": 12,
+    "imageOutput": 120,
+    "short": "pro-3-img",
+    "family": "Gemini"
+  },
+  "gemini-2.5-pro": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 3.75,
+    "short": "pro-2.5",
+    "family": "Gemini",
+    "phases": [
+      {
+        "until": "2026-12-01T00:00:00Z",
+        "input": 1.25,
+        "cache": 0.125,
+        "output": 10
+      },
+      {
+        "from": "2026-12-01T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z",
+        "input": 0.75,
+        "cache": 0.075,
+        "output": 3.75
+      },
+      {
+        "from": "2027-01-01T00:00:00Z",
+        "input": 1.5,
+        "cache": 0.15,
+        "output": 7.5
+      }
+    ]
+  },
+  "gemini-2.5-flash-image-preview": {
+    "input": 0.3,
+    "cache": 0.3,
+    "output": 2.5,
+    "imageOutput": 30,
+    "short": "flash-2.5-img",
+    "family": "Gemini"
+  },
+  "gemini-2.5-flash-image": {
+    "input": 0.3,
+    "cache": 0.3,
+    "output": 2.5,
+    "imageOutput": 30,
+    "short": "flash-2.5-img",
+    "family": "Gemini"
+  },
+  "gemini-2.5-flash": {
+    "input": 0.3,
+    "cache": 0.03,
+    "output": 2.5,
+    "short": "flash-2.5",
+    "family": "Gemini"
+  },
+  "gemini-2.5-flash-lite": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.4,
+    "short": "flash-2.5-lite",
+    "family": "Gemini"
+  },
+  "claude-fable-5-2-max": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "fable-5.2-max",
+    "family": "Claude"
+  },
+  "claude-fable-5-2-xhigh": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "fable-5.2-xhigh",
+    "family": "Claude"
+  },
+  "claude-fable-5-2-high": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "fable-5.2-high",
+    "family": "Claude"
+  },
+  "claude-fable-5-2-medium": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "fable-5.2",
+    "family": "Claude"
+  },
+  "claude-fable-5-2-low": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "fable-5.2-low",
+    "family": "Claude"
+  },
+  "claude-fable-5-2": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "fable-5.2",
+    "family": "Claude"
+  },
+  "claude-mythos-5-2-max": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "mythos-5.2-max",
+    "family": "Claude"
+  },
+  "claude-mythos-5-2-xhigh": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "mythos-5.2-xhigh",
+    "family": "Claude"
+  },
+  "claude-mythos-5-2-high": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "mythos-5.2-high",
+    "family": "Claude"
+  },
+  "claude-mythos-5-2-medium": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "mythos-5.2",
+    "family": "Claude"
+  },
+  "claude-mythos-5-2-low": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "mythos-5.2-low",
+    "family": "Claude"
+  },
+  "claude-mythos-5-2": {
+    "input": 8,
+    "cache": 0.2,
+    "output": 40,
+    "short": "mythos-5.2",
+    "family": "Claude"
+  },
+  "claude-fable-5-1-max": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "fable-5.1-max",
+    "family": "Claude"
+  },
+  "claude-fable-5-1-xhigh": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "fable-5.1-xhigh",
+    "family": "Claude"
+  },
+  "claude-fable-5-1-high": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "fable-5.1-high",
+    "family": "Claude"
+  },
+  "claude-fable-5-1-medium": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "fable-5.1",
+    "family": "Claude"
+  },
+  "claude-fable-5-1-low": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "fable-5.1-low",
+    "family": "Claude"
+  },
+  "claude-fable-5-1": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "fable-5.1",
+    "family": "Claude"
+  },
+  "claude-mythos-5-1-max": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "mythos-5.1-max",
+    "family": "Claude"
+  },
+  "claude-mythos-5-1-xhigh": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "mythos-5.1-xhigh",
+    "family": "Claude"
+  },
+  "claude-mythos-5-1-high": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "mythos-5.1-high",
+    "family": "Claude"
+  },
+  "claude-mythos-5-1-medium": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "mythos-5.1",
+    "family": "Claude"
+  },
+  "claude-mythos-5-1-low": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "mythos-5.1-low",
+    "family": "Claude"
+  },
+  "claude-mythos-5-1": {
+    "input": 10,
+    "cache": 0.25,
+    "output": 50,
+    "short": "mythos-5.1",
+    "family": "Claude"
+  },
+  "claude-fable-5": {
+    "input": 10,
+    "cache": 1,
+    "output": 50,
+    "short": "fable-5",
+    "family": "Claude"
+  },
+  "claude-mythos-5": {
+    "input": 10,
+    "cache": 1,
+    "output": 50,
+    "short": "mythos-5",
+    "family": "Claude"
+  },
+  "claude-opus-5-5-max": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "opus-5.5-max",
+    "family": "Claude"
+  },
+  "claude-opus-5-5-xhigh": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "opus-5.5-xhigh",
+    "family": "Claude"
+  },
+  "claude-opus-5-5-high": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "opus-5.5-high",
+    "family": "Claude"
+  },
+  "claude-opus-5-5-medium": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "opus-5.5",
+    "family": "Claude"
+  },
+  "claude-opus-5-5-low": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "opus-5.5-low",
+    "family": "Claude"
+  },
+  "claude-opus-5-5": {
+    "input": 4,
+    "cache": 0.2,
+    "output": 20,
+    "short": "opus-5.5",
+    "family": "Claude"
+  },
+  "claude-opus-5": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "opus-5",
+    "family": "Claude"
+  },
+  "claude-opus-4-8": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "opus-4.8",
+    "family": "Claude"
+  },
+  "claude-opus-4-7": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "opus-4.7",
+    "family": "Claude"
+  },
+  "claude-opus-4-6-thinking": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "opus",
+    "family": "Claude"
+  },
+  "claude-opus-4-6": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "opus-4.6",
+    "family": "Claude"
+  },
+  "claude-opus-4-5-thinking": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "opus-4.5",
+    "family": "Claude"
+  },
+  "claude-opus-4-5": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "opus-4.5",
+    "family": "Claude"
+  },
+  "claude-sonnet-5-5-max": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "sonnet-5.5-max",
+    "family": "Claude",
+    "phases": [
+      {
+        "until": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.2,
+        "output": 10
+      },
+      {
+        "from": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      }
+    ]
+  },
+  "claude-sonnet-5-5-xhigh": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "sonnet-5.5-xhigh",
+    "family": "Claude",
+    "phases": [
+      {
+        "until": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.2,
+        "output": 10
+      },
+      {
+        "from": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      }
+    ]
+  },
+  "claude-sonnet-5-5-high": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "sonnet-5.5-high",
+    "family": "Claude",
+    "phases": [
+      {
+        "until": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.2,
+        "output": 10
+      },
+      {
+        "from": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      }
+    ]
+  },
+  "claude-sonnet-5-5-medium": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "sonnet-5.5",
+    "family": "Claude",
+    "phases": [
+      {
+        "until": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.2,
+        "output": 10
+      },
+      {
+        "from": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      }
+    ]
+  },
+  "claude-sonnet-5-5-low": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "sonnet-5.5-low",
+    "family": "Claude",
+    "phases": [
+      {
+        "until": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.2,
+        "output": 10
+      },
+      {
+        "from": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      }
+    ]
+  },
+  "claude-sonnet-5-5": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "sonnet-5.5",
+    "family": "Claude",
+    "phases": [
+      {
+        "until": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.2,
+        "output": 10
+      },
+      {
+        "from": "2026-10-07T00:00:00Z",
+        "input": 2,
+        "cache": 0.1,
+        "output": 10
+      }
+    ]
+  },
+  "claude-sonnet-5": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 10,
+    "short": "sonnet-5",
+    "family": "Claude"
+  },
+  "claude-sonnet-4-6": {
+    "input": 3,
+    "cache": 0.3,
+    "output": 15,
+    "short": "sonnet",
+    "family": "Claude"
+  },
+  "claude-sonnet-4-5-thinking": {
+    "input": 3,
+    "cache": 0.3,
+    "output": 15,
+    "short": "sonnet-4.5",
+    "family": "Claude"
+  },
+  "claude-sonnet-4-5": {
+    "input": 3,
+    "cache": 0.3,
+    "output": 15,
+    "short": "sonnet-4.5",
+    "family": "Claude"
+  },
+  "claude-haiku-5-5-max": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.5,
+    "short": "haiku-5.5-max",
+    "family": "Claude",
+    "longContext": {
+      "threshold": 100000,
+      "input": 0.5,
+      "cache": 0.05,
+      "output": 2.5
+    }
+  },
+  "claude-haiku-5-5-xhigh": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.5,
+    "short": "haiku-5.5-xhigh",
+    "family": "Claude",
+    "longContext": {
+      "threshold": 100000,
+      "input": 0.5,
+      "cache": 0.05,
+      "output": 2.5
+    }
+  },
+  "claude-haiku-5-5-high": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.5,
+    "short": "haiku-5.5-high",
+    "family": "Claude",
+    "longContext": {
+      "threshold": 100000,
+      "input": 0.5,
+      "cache": 0.05,
+      "output": 2.5
+    }
+  },
+  "claude-haiku-5-5-medium": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.5,
+    "short": "haiku-5.5",
+    "family": "Claude",
+    "longContext": {
+      "threshold": 100000,
+      "input": 0.5,
+      "cache": 0.05,
+      "output": 2.5
+    }
+  },
+  "claude-haiku-5-5-low": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.5,
+    "short": "haiku-5.5-low",
+    "family": "Claude",
+    "longContext": {
+      "threshold": 100000,
+      "input": 0.5,
+      "cache": 0.05,
+      "output": 2.5
+    }
+  },
+  "claude-haiku-5-5": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.5,
+    "short": "haiku-5.5",
+    "family": "Claude",
+    "longContext": {
+      "threshold": 100000,
+      "input": 0.5,
+      "cache": 0.05,
+      "output": 2.5
+    }
+  },
+  "claude-haiku-4-5": {
+    "input": 1,
+    "cache": 0.1,
+    "output": 5,
+    "short": "haiku-4.5",
+    "family": "Claude"
+  },
+  "gpt-6.3-astra": {
+    "input": 8,
+    "cache": 0.4,
+    "output": 40,
+    "short": "gpt-6.3-astra",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 16,
+      "cache": 0.8,
+      "output": 60
+    }
+  },
+  "gpt-6.3-astra-healthcare": {
+    "input": 8,
+    "cache": 0.4,
+    "output": 40,
+    "short": "gpt-6.3-astra-hc",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 16,
+      "cache": 0.8,
+      "output": 60
+    }
+  },
+  "gpt-6.2-astra": {
+    "input": 8,
+    "cache": 0.4,
+    "output": 40,
+    "short": "gpt-6.2-astra",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 16,
+      "cache": 0.8,
+      "output": 60
+    }
+  },
+  "gpt-6.2-astra-law": {
+    "input": 8,
+    "cache": 0.4,
+    "output": 40,
+    "short": "gpt-6.2-astra-law",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 16,
+      "cache": 0.8,
+      "output": 60
+    }
+  },
+  "gpt-6.2-astra-healthcare": {
+    "input": 8,
+    "cache": 0.4,
+    "output": 40,
+    "short": "gpt-6.2-astra-hc",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 16,
+      "cache": 0.8,
+      "output": 60
+    }
+  },
+  "gpt-6.2-sol": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "gpt-6.2-sol",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 4,
+      "cache": 0.2,
+      "output": 15
+    }
+  },
+  "gpt-6.2-sol-healthcare": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "gpt-6.2-sol-hc",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 4,
+      "cache": 0.2,
+      "output": 15
+    }
+  },
+  "gpt-6-astra": {
+    "input": 10,
+    "cache": 1,
+    "output": 50,
+    "short": "gpt-6-astra",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 20,
+      "cache": 2,
+      "output": 75
+    }
+  },
+  "gpt-6-astra-law": {
+    "input": 10,
+    "cache": 1,
+    "output": 50,
+    "short": "gpt-6-astra-law",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 20,
+      "cache": 2,
+      "output": 75
+    }
+  },
+  "gpt-6-astra-healthcare": {
+    "input": 10,
+    "cache": 1,
+    "output": 50,
+    "short": "gpt-6-astra-hc",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 20,
+      "cache": 2,
+      "output": 75
+    }
+  },
+  "gpt-6-cyber": {
+    "input": 20,
+    "cache": 2,
+    "output": 100,
+    "short": "gpt-6-cyber",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 40,
+      "cache": 4,
+      "output": 150
+    }
+  },
+  "gpt-6-rosalind": {
+    "input": 10,
+    "cache": 1,
+    "output": 50,
+    "short": "gpt-6-rosalind",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 20,
+      "cache": 2,
+      "output": 75
+    }
+  },
+  "gpt-rosalind-research": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "gpt-rosalind-research",
+    "family": "GPT"
+  },
+  "gpt-rosalind-discovery": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 25,
+    "short": "gpt-rosalind-discovery",
+    "family": "GPT"
+  },
+  "gpt-6.1-sol": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "gpt-6.1-sol",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 4,
+      "cache": 0.2,
+      "output": 15
+    }
+  },
+  "gpt-6.1-sol-healthcare": {
+    "input": 2,
+    "cache": 0.1,
+    "output": 10,
+    "short": "gpt-6.1-sol-hc",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 4,
+      "cache": 0.2,
+      "output": 15
+    }
+  },
+  "gpt-6.1-terra": {
+    "input": 1,
+    "cache": 0.05,
+    "output": 5,
+    "short": "gpt-6.1-terra",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 2,
+      "cache": 0.1,
+      "output": 7.5
+    }
+  },
+  "gpt-6.1-terra-healthcare": {
+    "input": 1,
+    "cache": 0.05,
+    "output": 5,
+    "short": "gpt-6.1-terra-hc",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 2,
+      "cache": 0.1,
+      "output": 7.5
+    }
+  },
+  "gpt-6-sol": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 10,
+    "short": "gpt-6-sol",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 15
+    }
+  },
+  "gpt-6-luna": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.5,
+    "short": "gpt-6-luna",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 0.2,
+      "cache": 0.02,
+      "output": 0.75
+    }
+  },
+  "gpt-6-luna-healthcare": {
+    "input": 0.1,
+    "cache": 0.01,
+    "output": 0.5,
+    "short": "gpt-6-luna-hc",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 0.2,
+      "cache": 0.02,
+      "output": 0.75
+    }
+  },
+  "gpt-5.6": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 30,
+    "short": "gpt-5.6",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 10,
+      "cache": 1,
+      "output": 45
+    },
+    "phases": [
+      {
+        "until": "2026-08-21T00:00:00Z",
+        "input": 5,
+        "cache": 0.5,
+        "output": 30,
+        "longContext": {
+          "threshold": 272000,
+          "input": 10,
+          "cache": 1,
+          "output": 45
+        }
+      },
+      {
+        "from": "2026-08-21T00:00:00Z",
+        "until": "2026-11-30T00:00:00Z",
+        "input": 4,
+        "cache": 0.4,
+        "output": 20,
+        "longContext": {
+          "threshold": 272000,
+          "input": 8,
+          "cache": 0.8,
+          "output": 30
+        }
+      },
+      {
+        "from": "2026-11-30T00:00:00Z",
+        "input": 5,
+        "cache": 0.5,
+        "output": 30,
+        "longContext": {
+          "threshold": 272000,
+          "input": 10,
+          "cache": 1,
+          "output": 45
+        }
+      }
+    ]
+  },
+  "gpt-5.6-sol": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 30,
+    "short": "gpt-5.6-sol",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 10,
+      "cache": 1,
+      "output": 45
+    },
+    "phases": [
+      {
+        "until": "2026-08-21T00:00:00Z",
+        "input": 5,
+        "cache": 0.5,
+        "output": 30,
+        "longContext": {
+          "threshold": 272000,
+          "input": 10,
+          "cache": 1,
+          "output": 45
+        }
+      },
+      {
+        "from": "2026-08-21T00:00:00Z",
+        "until": "2026-11-30T00:00:00Z",
+        "input": 4,
+        "cache": 0.4,
+        "output": 20,
+        "longContext": {
+          "threshold": 272000,
+          "input": 8,
+          "cache": 0.8,
+          "output": 30
+        }
+      },
+      {
+        "from": "2026-11-30T00:00:00Z",
+        "input": 5,
+        "cache": 0.5,
+        "output": 30,
+        "longContext": {
+          "threshold": 272000,
+          "input": 10,
+          "cache": 1,
+          "output": 45
+        }
+      }
+    ]
+  },
+  "gpt-5.6-cyber": {
+    "input": 12.5,
+    "cache": 1.25,
+    "output": 75,
+    "short": "gpt-5.6-cyber",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 25,
+      "cache": 2.5,
+      "output": 112.5
+    }
+  },
+  "gpt-5.6-terra": {
+    "input": 2,
+    "cache": 0.2,
+    "output": 12,
+    "short": "gpt-5.6-terra",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 4,
+      "cache": 0.4,
+      "output": 18
+    }
+  },
+  "gpt-5.6-luna": {
+    "input": 0.2,
+    "cache": 0.02,
+    "output": 1.2,
+    "short": "gpt-5.6-luna",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 0.4,
+      "cache": 0.04,
+      "output": 1.8
+    }
+  },
+  "gpt-5.5": {
+    "input": 5,
+    "cache": 0.5,
+    "output": 30,
+    "short": "gpt-5.5",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 10,
+      "cache": 1,
+      "output": 45
+    }
+  },
+  "gpt-5.5-cyber-preview": {
+    "input": 12.5,
+    "cache": 1.25,
+    "output": 75,
+    "short": "gpt-5.5-cyber",
+    "family": "GPT"
+  },
+  "gpt-5.5-pro": {
+    "input": 30,
+    "cache": 30,
+    "output": 180,
+    "short": "gpt-5.5-pro",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 60,
+      "cache": 60,
+      "output": 270
+    }
+  },
+  "gpt-5.4": {
+    "input": 2.5,
+    "cache": 0.25,
+    "output": 15,
+    "short": "gpt-5.4",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 5,
+      "cache": 0.5,
+      "output": 22.5
+    }
+  },
+  "gpt-5.4-pro": {
+    "input": 30,
+    "cache": 30,
+    "output": 180,
+    "short": "gpt-5.4-pro",
+    "family": "GPT",
+    "longContext": {
+      "threshold": 272000,
+      "input": 60,
+      "cache": 60,
+      "output": 270
+    }
+  },
+  "gpt-5.4-mini": {
+    "input": 0.75,
+    "cache": 0.075,
+    "output": 4.5,
+    "short": "gpt-5.4-mini",
+    "family": "GPT"
+  },
+  "gpt-5.4-nano": {
+    "input": 0.2,
+    "cache": 0.02,
+    "output": 1.25,
+    "short": "gpt-5.4-nano",
+    "family": "GPT"
+  },
+  "gpt-5.3-codex": {
+    "input": 1.75,
+    "cache": 0.175,
+    "output": 14,
+    "short": "gpt-5.3-codex",
+    "family": "GPT"
+  },
+  "gpt-5.2": {
+    "input": 1.75,
+    "cache": 0.175,
+    "output": 14,
+    "short": "gpt-5.2",
+    "family": "GPT"
+  },
+  "gpt-5.2-pro": {
+    "input": 21,
+    "cache": 21,
+    "output": 168,
+    "short": "gpt-5.2-pro",
+    "family": "GPT"
+  },
+  "gpt-5.1": {
+    "input": 1.25,
+    "cache": 0.125,
+    "output": 10,
+    "short": "gpt-5.1",
+    "family": "GPT"
+  },
+  "gpt-5": {
+    "input": 1.25,
+    "cache": 0.125,
+    "output": 10,
+    "short": "gpt-5",
+    "family": "GPT"
+  },
+  "gpt-5-pro": {
+    "input": 15,
+    "cache": 15,
+    "output": 120,
+    "short": "gpt-5-pro",
+    "family": "GPT"
+  },
+  "gpt-5-mini": {
+    "input": 0.25,
+    "cache": 0.025,
+    "output": 2,
+    "short": "gpt-5-mini",
+    "family": "GPT"
+  },
+  "gpt-5-nano": {
+    "input": 0.05,
+    "cache": 0.005,
+    "output": 0.4,
+    "short": "gpt-5-nano",
+    "family": "GPT"
+  },
+  "gpt-4.1": {
+    "input": 2,
+    "cache": 0.5,
+    "output": 8,
+    "short": "gpt-4.1",
+    "family": "GPT"
+  },
+  "gpt-4.1-mini": {
+    "input": 0.4,
+    "cache": 0.1,
+    "output": 1.6,
+    "short": "gpt-4.1-mini",
+    "family": "GPT"
+  },
+  "gpt-4o": {
+    "input": 2.5,
+    "cache": 1.25,
+    "output": 10,
+    "short": "gpt-4o",
+    "family": "GPT"
+  },
+  "gpt-4o-mini": {
+    "input": 0.15,
+    "cache": 0.075,
+    "output": 0.6,
+    "short": "gpt-4o-mini",
+    "family": "GPT"
+  },
+  "o4-mini": {
+    "input": 1.1,
+    "cache": 0.275,
+    "output": 4.4,
+    "short": "o4-mini",
+    "family": "GPT"
+  },
+  "o3": {
+    "input": 2,
+    "cache": 0.5,
+    "output": 8,
+    "short": "o3",
+    "family": "GPT"
+  },
+  "o3-pro": {
+    "input": 20,
+    "cache": 20,
+    "output": 80,
+    "short": "o3-pro",
+    "family": "GPT"
+  },
+  "o3-mini": {
+    "input": 1.1,
+    "cache": 0.55,
+    "output": 4.4,
+    "short": "o3-mini",
+    "family": "GPT"
+  },
+  "gpt-oss-120b-medium": {
+    "input": 0.8,
+    "cache": 0.1,
+    "output": 2.4,
+    "short": "gpt-oss",
+    "family": "GPT"
+  }
+};

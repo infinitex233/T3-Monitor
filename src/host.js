@@ -1,0 +1,139 @@
+import { mountWindowOverlay } from './components/layout/WindowOverlayShell.js';
+import { telemetryStore, acceptThread, acceptUsage } from './store/telemetryStore.js';
+import { getVisibleMonitorView, uiStore } from './store/uiStore.js';
+import { threadDirectory, usageRequest } from './telemetry.js';
+import styles from '../styles.js';
+
+function subscribe(listener) {
+  const unbind = [uiStore, telemetryStore].map(store =>
+    store.subscribe(queryKey, listener, {immediate:false}));
+  return () => unbind.forEach(dispose => dispose());
+}
+function queryKey() {
+  if (getVisibleMonitorView() !== 'consumption') return '';
+  const s = telemetryStore.getState();
+  return [s.selectedTimeRange, s.customStartMs, s.customEndMs].join('/');
+}
+
+export function attach(root) {
+  let current, handle;
+  function sync() {
+    const next = root.querySelector('[data-t3-monitor-slot]');
+    if (next === current) return;
+    handle?.dispose();
+    current = next;
+    if (next) {
+      next.style.display = 'inline-flex';
+      next.style.alignItems = 'center';
+      next.style.minWidth = '0';
+      handle = mountWindowOverlay(next, styles);
+    }
+  }
+  sync();
+  const observer = new MutationObserver(() => {
+    if (!current || !root.contains(current)) sync();
+  });
+  observer.observe(root, {childList:true, subtree:true});
+  return () => { observer.disconnect(); handle?.dispose(); };
+}
+
+// The host supplies its own React instance, query hook and server atoms. No
+// extra socket, credentials or polling of provider files are required.
+export function useT3Monitor(React, useQuery, server, snapshot) {
+  const {root, environmentId, threadId, projection, thread, context} = snapshot;
+  const latest = React.useRef(snapshot);
+  React.useLayoutEffect(() => { latest.current = snapshot; });
+  const key = React.useSyncExternalStore(subscribe, queryKey);
+  const [tick, setTick] = React.useState(0);
+  const request = React.useMemo(() => root && key && environmentId
+    ? usageRequest(telemetryStore.getState()) : null, [root, key, environmentId, tick]);
+  const atom = React.useMemo(() => request
+    ? server.usageSummary({environmentId, input:request.input}) : null, [request, environmentId]);
+  const result = useQuery(atom);
+
+  React.useLayoutEffect(() => {
+    if (!root) return;
+    try { return attach(root); }
+    catch (error) { console.error('T3 Monitor mount failed', error); }
+  }, [root]);
+  React.useLayoutEffect(() => {
+    if (!root) return;
+    return watchThreads(latest);
+  }, [root, environmentId, threadId, thread?.id]);
+  React.useLayoutEffect(() => {
+    if (root) latest.update?.();
+  }, [root, projection, thread, context]);
+  React.useEffect(() => {
+    if (request) acceptUsage(environmentId, request, result);
+  }, [request, environmentId, result.data, result.error, result.isPending]);
+  React.useEffect(() => {
+    if (!root) return;
+    const refresh = () => {
+      if (request) result.refresh();
+      setTick(n => n+1);
+    };
+    const off = telemetryStore.subscribe(s => s.refresh, refresh, {immediate:false});
+    const id = request && setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+    return () => { off(); clearInterval(id); };
+  }, [root, request, result.refresh]);
+}
+
+// ChatView uses a quiet outline. Subscribe to the actual projection independently,
+// so a stream tick never forces a React re-render of the entire chat.
+export function watchThreads(ref) {
+  const {registry, details, shells, environmentId, threadId, thread} = ref.current;
+  const route = thread?.id || threadId;
+  const list = shells.environmentThreadsAtom(environmentId);
+  let directory, currentRows, timer, disposed = false;
+  let selected = '', dropDetail = () => {};
+  let activeAtom, selectedAtom;
+  const atomFor = id => details.threadAtom({environmentId, threadId:id});
+  function render() {
+    if (disposed) return;
+    clearTimeout(timer);
+    timer = null;
+    try {
+      const snapshot = ref.current;
+      const rows = registry.get(list);
+      if (rows !== currentRows || !directory) {
+        currentRows = rows;
+        directory = threadDirectory(rows || []);
+      }
+      const id = telemetryStore.getState().selectedConversationId;
+      const choice = id !== route && directory.has(id) ? id : '';
+      if (choice !== selected) {
+        dropDetail();
+        selected = choice;
+        selectedAtom = selected && atomFor(selected);
+        dropDetail = selectedAtom ? registry.subscribe(selectedAtom, schedule) : () => {};
+      }
+      const projection = activeAtom && registry.get(activeAtom)?.projection;
+      acceptThread({...snapshot, directory, projection:projection || snapshot.projection,
+        selected: selected && {threadId:selected, thread:{id:selected,title:directory.get(selected).title},
+          projection:registry.get(selectedAtom)?.projection}});
+    } catch (error) { console.error('T3 Monitor thread update failed', error); }
+  }
+  function schedule() {
+    if (!disposed && !timer && !document.hidden) timer = setTimeout(render, 200);
+  }
+  if (route && ref.current.projection) activeAtom = atomFor(route);
+  let offActive = activeAtom ? registry.subscribe(activeAtom, schedule) : null;
+  const offList = registry.subscribe(list, schedule);
+  const offChoice = telemetryStore.subscribe(s => [s.selectedConversationId, s.refresh], schedule, {immediate:false});
+  document.addEventListener('visibilitychange', schedule);
+  ref.update = () => {
+    if (!offActive && route && ref.current.projection) {
+      activeAtom = atomFor(route);
+      offActive = registry.subscribe(activeAtom, schedule);
+    }
+    schedule();
+  };
+  render();
+  return () => {
+    disposed = true;
+    clearTimeout(timer);
+    offList(); offActive?.(); offChoice(); dropDetail();
+    document.removeEventListener('visibilitychange', schedule);
+    ref.update = null;
+  };
+}

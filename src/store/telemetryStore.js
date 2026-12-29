@@ -1,0 +1,404 @@
+import { createReactiveStore } from '../core/reactive.js';
+import {
+  formatAgentBadgeText,
+  formatAgentLabel,
+  formatConversationMeta,
+  formatLiveActivityDetail,
+  formatLiveActivityLabel,
+  getAgentBadgeClass,
+} from '../core/formatters.js';
+import {
+  DEFAULT_HOVER_MODULES,
+  DEFAULT_OVERVIEW_MODULES,
+  DEFAULT_STEP_TOKEN_COMBO_FORMAT,
+  normalizeCliStatusLineSlots,
+  normalizeContextAgentMode,
+  normalizeFloatingPanelState,
+  normalizeHoverModules,
+  normalizeModelDisplayMode,
+  normalizeOrchestratorIdMode,
+  normalizeOverviewMetrics,
+  normalizeOverviewModules,
+  normalizePluginUpdateMode,
+  normalizePopoverWidth,
+  normalizePopoverWidthMode,
+  normalizeStepTableColumns,
+  normalizeStepTokenComboFormat,
+  normalizeTopbarCapsuleSlots,
+  DEFAULT_WINDOW_MOUNT_MODE,
+  normalizeWindowMountMode,
+  parseStepTokenComboSegments,
+} from '../../shared/settings-normalization.mjs';
+export function matchesConsumptionRange(selectedRange, range, customStartMs, customEndMs) {
+  if (selectedRange?.key !== range) return false;
+  if (range !== 'custom') return true;
+  const wantStart = Number(customStartMs || 0);
+  const wantEnd = Number(customEndMs || 0);
+  if (wantStart > 0 && Number(selectedRange.startMs || 0) !== wantStart) return false;
+  if (wantEnd > 0 && Number(selectedRange.endMs || 0) !== wantEnd) return false;
+  return true;
+}
+export const DEFAULT_CLIENT_OVERVIEW_MODULES = DEFAULT_OVERVIEW_MODULES;
+export const DEFAULT_CLIENT_HOVER_MODULES = DEFAULT_HOVER_MODULES;
+export const DEFAULT_CLIENT_STEP_TOKEN_COMBO_FORMAT = DEFAULT_STEP_TOKEN_COMBO_FORMAT;
+
+export const parseClientStepTokenComboSegments = parseStepTokenComboSegments;
+export const normalizeClientStepTokenComboFormat = normalizeStepTokenComboFormat;
+export const normalizeClientPopoverWidthMode = normalizePopoverWidthMode;
+export const normalizeClientPopoverWidth = normalizePopoverWidth;
+export const normalizeClientModelDisplayMode = normalizeModelDisplayMode;
+export const normalizeClientTopbarSlots = normalizeTopbarCapsuleSlots;
+export const normalizeClientContextAgentMode = normalizeContextAgentMode;
+export const normalizeClientCliStatusLineSlots = normalizeCliStatusLineSlots;
+
+/**
+ * 根据偏好设置返回默认上下文代理目标（`'main'` 锁定主代理，`'auto'` 跟随活跃）。
+ *
+ * @param {Record<string, any>|null|undefined} settings
+ * @returns {'main'|'auto'}
+ */
+export function getDefaultCtxInspectorAgentId(settings) {
+  return normalizeContextAgentMode(settings?.contextAgentMode) === 'auto' ? 'auto' : 'main';
+}
+
+/**
+ * 计算顶栏挂载胶囊及悬停速览浮窗应使用的上下文代理目标：
+ * - 当 `contextAgentMode === 'main'`（默认）时始终锁定 `'main'`，不被后台子代理或面板临时点选带偏；
+ * - 当 `contextAgentMode === 'auto'` 时跟随面板当前 `ctxInspectorAgentId`（含手动点选 `主`）。
+ *
+ * @param {Record<string, any>|null|undefined} telemetry
+ * @param {string} [ctxInspectorAgentId='auto']
+ * @returns {string}
+ */
+export function resolveOverlayCtxInspectorAgentId(telemetry, ctxInspectorAgentId = 'auto') {
+  if (normalizeContextAgentMode(telemetry?.settings?.contextAgentMode) === 'main') {
+    return 'main';
+  }
+  return ctxInspectorAgentId || 'auto';
+}
+export const normalizeClientHoverModules = normalizeHoverModules;
+export const normalizeClientOverviewModules = normalizeOverviewModules;
+export const normalizeClientOverviewMetrics = normalizeOverviewMetrics;
+export const normalizeClientStepColumns = normalizeStepTableColumns;
+export const normalizeClientUpdateMode = normalizePluginUpdateMode;
+export const normalizeClientOrchestratorIdMode = normalizeOrchestratorIdMode;
+export const normalizeClientWindowMountMode = normalizeWindowMountMode;
+export {
+  formatAgentBadgeText,
+  formatAgentLabel,
+  formatConversationMeta,
+  formatLiveActivityDetail,
+  formatLiveActivityLabel,
+  getAgentBadgeClass,
+};
+
+/**
+ * 在遥测快照中解析宿主当前路由会话 ID（兼容顶层主会话 ID 与子代理/蜂群工蜂 ID）。
+ *
+ * @param {object|null|undefined} telemetry
+ * @param {string} rawRouteId
+ * @returns {{ rootConv: object|null, childAgent: object|null, isChildRoute: boolean } | null}
+ */
+export function resolveHostRouteMatch(telemetry, rawRouteId) {
+  const routeLower = String(rawRouteId || '').trim().toLowerCase();
+  if (!routeLower || !telemetry) return null;
+  const convs = Array.isArray(telemetry.conversations) ? telemetry.conversations : [];
+  const actConv = telemetry.activeConversation || null;
+
+  const directRoot =
+    convs.find((c) => String(c?.cascadeId || '').toLowerCase() === routeLower) ||
+    (String(actConv?.cascadeId || '').toLowerCase() === routeLower ? actConv : null);
+  if (directRoot) {
+    return { rootConv: directRoot, childAgent: null, isChildRoute: false };
+  }
+
+  const activeChild = (actConv?.agents || []).find(
+    (a) =>
+      !a?.isMain &&
+      (String(a?.cascadeId || '').toLowerCase() === routeLower ||
+        String(a?.agentId || '').toLowerCase() === routeLower)
+  );
+  if (activeChild) {
+    const parentInList = convs.find(
+      (c) => String(c?.cascadeId || '').toLowerCase() === String(actConv?.cascadeId || '').toLowerCase()
+    );
+    return {
+      rootConv: parentInList || actConv,
+      childAgent: activeChild,
+      isChildRoute: true,
+    };
+  }
+
+  const memberParent = convs.find(
+    (c) =>
+      Array.isArray(c?.memberCascadeIds) &&
+      c.memberCascadeIds.some((id) => String(id || '').toLowerCase() === routeLower)
+  );
+  if (memberParent) {
+    return { rootConv: memberParent, childAgent: null, isChildRoute: true };
+  }
+  return null;
+}
+
+/**
+ * 解析当前选中的主/子代理作用域视图数据与独立上下文窗口检视目标。
+ * 同时在客户端按需组装主代理与全部汇总的 `recentSteps`，避免后端 JSON 载荷重复序列化 2-3 倍步骤列表。
+ *
+ * @param {object|null} telemetry
+ * @param {string} [selectedAgentScope='all']
+ * @param {string} [ctxInspectorAgentId='auto']
+ * @param {boolean} [includeSteps=false] 是否组装调用明细所需的步骤列表
+ */
+const scopedStepProjectionMemo = new WeakMap();
+
+export function resolveScopedConversation(
+  telemetry,
+  selectedAgentScope = 'all',
+  ctxInspectorAgentId = 'auto',
+  includeSteps = false
+) {
+  const rawActive = telemetry?.activeConversation;
+  const active = rawActive || {};
+  const agents = Array.isArray(active.agents) && active.agents.length > 0 ? active.agents : [];
+  const hasSubagents = Boolean(active.hasSubagents && agents.length > 1);
+  const subagents = agents.filter((a) => !a.isMain);
+  let mainAgent = agents.find((a) => a.isMain) || active;
+  let aggregated = active.aggregated || active;
+  let resolvedAgents = agents;
+
+  if (includeSteps) {
+    let cached = rawActive && typeof rawActive === 'object' ? scopedStepProjectionMemo.get(rawActive) : null;
+    if (!cached) {
+      let nextMain = mainAgent;
+      let nextAgents = agents;
+      if (!Array.isArray(mainAgent.recentSteps) && Array.isArray(active.recentSteps)) {
+        nextMain = { ...mainAgent, recentSteps: active.recentSteps };
+        if (agents.includes(mainAgent)) {
+          nextAgents = agents.map((ag) => (ag === mainAgent ? nextMain : ag));
+        }
+      }
+      let nextAgg = aggregated;
+      if (hasSubagents && !Array.isArray(aggregated.recentSteps)) {
+        const combined = [];
+        for (const ag of nextAgents) {
+          const steps = ag.isMain ? ag.recentSteps || active.recentSteps || [] : ag.recentSteps || [];
+          for (const step of steps) combined.push(step);
+        }
+        combined.sort(
+          (a, b) =>
+            (b.createdAtMs || 0) - (a.createdAtMs || 0) ||
+            (b.agentIndex || 0) - (a.agentIndex || 0) ||
+            (b.stepIndex || 0) - (a.stepIndex || 0)
+        );
+        nextAgg = { ...aggregated, recentSteps: combined };
+      }
+      cached = { mainAgent: nextMain, aggregated: nextAgg, agents: nextAgents };
+      if (rawActive && typeof rawActive === 'object') {
+        scopedStepProjectionMemo.set(rawActive, cached);
+      }
+    }
+    mainAgent = cached.mainAgent;
+    aggregated = cached.aggregated;
+    resolvedAgents = cached.agents;
+  }
+
+  if (!hasSubagents) {
+    const singleScoped =
+      includeSteps && !Array.isArray(active.recentSteps) && Array.isArray(mainAgent.recentSteps)
+        ? { ...active, recentSteps: mainAgent.recentSteps }
+        : active;
+    return {
+      hasSubagents: false,
+      effectiveScope: 'main',
+      effectiveCtxScope: 'main',
+      agents: resolvedAgents,
+      subagents: [],
+      mainAgent,
+      aggregated,
+      scopedConv: singleScoped,
+      ctxAgent: mainAgent,
+    };
+  }
+
+  const isValidSub = subagents.some((s) => s.agentId === selectedAgentScope);
+  const effectiveScope =
+    selectedAgentScope === 'main'
+      ? 'main'
+      : isValidSub
+        ? selectedAgentScope
+        : 'all';
+
+  const scopedConv =
+    effectiveScope === 'all'
+      ? aggregated
+      : resolvedAgents.find((a) => a.agentId === effectiveScope) || mainAgent;
+
+  let ctxAgent = scopedConv;
+  let effectiveCtxScope = effectiveScope;
+  if (effectiveScope === 'all') {
+    if (ctxInspectorAgentId && ctxInspectorAgentId !== 'auto') {
+      const matched = resolvedAgents.find((a) => a.agentId === ctxInspectorAgentId);
+      if (matched) {
+        ctxAgent = matched;
+        effectiveCtxScope = matched.agentId;
+      } else {
+        effectiveCtxScope = 'auto';
+      }
+    } else {
+      effectiveCtxScope = 'auto';
+    }
+    if (effectiveCtxScope === 'auto') {
+      ctxAgent =
+        resolvedAgents.find((a) => !a.isSideQuestion && a.agentId === aggregated.activeAgentId) ||
+        resolvedAgents.find((a) => !a.isSideQuestion && a.isRunning) ||
+        mainAgent;
+    }
+  }
+
+  return {
+    hasSubagents: true,
+    effectiveScope,
+    effectiveCtxScope,
+    agents: resolvedAgents,
+    subagents,
+    mainAgent,
+    aggregated,
+    scopedConv,
+    ctxAgent,
+  };
+}
+
+/**
+ * 判断宿主系统是否为 macOS (`darwin`)：优先读取后端遥测或双栖桥接注入的 `platform`，首帧缺省时回退 UA/平台标识。
+ *
+ * @param {Record<string, any>|null|undefined} telemetry
+ * @returns {boolean}
+ */
+export function isMacHostPlatform(telemetry) {
+  const p = String(telemetry?.hostPlatform || '')
+    .trim()
+    .toLowerCase();
+  if (p) return p === 'darwin';
+  if (typeof navigator !== 'undefined') {
+    const ua = String(navigator.platform || navigator.userAgent || '');
+    return /\b(?:mac|darwin)\b|macintosh|mac\s*os/i.test(ua);
+  }
+  return false;
+}
+
+import { conversation, aggregate } from '../telemetry.js';
+import { uiStore } from './uiStore.js';
+import { setI18nLanguage } from '../i18n/index.js';
+
+const preferences = 't3-monitor.preferences.v1';
+function normalize(raw = {}) {
+  return {
+    language: raw?.language || 'auto', themeAccent: raw?.themeAccent || 'host',
+    fontScale: raw?.fontScale || 'md', modernUi: true, uiTheme: raw?.uiTheme || 'liquid_glass',
+    modelDisplayMode: normalizeModelDisplayMode(raw?.modelDisplayMode),
+    showUpstreamModel: raw?.modelDisplayMode === 'upstream',
+    windowMountMode: 'composer', enableWindowOverlay: true, pluginUpdateMode: 'off',
+    showTopbarMultiSession: true, overviewMetrics: ['tps','ttft','cache_hit','session_tokens'],
+    topbarCapsuleSlots: ['tps','ttft','cache_hit','context'],
+  };
+}
+let settings = normalize();
+try { settings = normalize(JSON.parse(globalThis.localStorage?.getItem(preferences) || '{}')); } catch {}
+export const telemetryStore = createReactiveStore({
+  selectedConversationId: '', hostRouteConversationId: '', selectedTimeRange: 'today',
+  customStartMs: Date.now() - 86400000, customEndMs: Date.now(), settingsResetSeq: 0,
+  syncState: 'idle', telemetry: null, refresh: 0,
+});
+const history = new Map();
+let env, activeId = '', usage = {}, directory = new Map();
+export const extractHostRouteCascadeId = () => activeId;
+
+function publish() {
+  const selected = telemetryStore.getState().selectedConversationId;
+  const activeConversation = (selected && history.get(selected)) || history.get(activeId);
+  const current = activeConversation?.cascadeId;
+  const runningConversations = [...directory.values()].filter(c => c.isRunning).map(c => ({
+    ...(c.cascadeId === current ? activeConversation : null), ...c,
+    isCurrentSelected: c.cascadeId === current,
+  }));
+  const conversations = directory.size ? [...directory.values()].map(c =>
+    history.has(c.cascadeId) ? {...history.get(c.cascadeId), ...c} : c)
+    : [...history.values()].reverse().filter(c => c.cascadeId);
+  telemetryStore.setState({
+    hostRouteConversationId: activeId,
+    telemetry: { settings, activeConversation, conversations, runningConversations, ...usage },
+  }, { sync: true });
+}
+
+export function acceptThread(snapshot) {
+  if (snapshot.directory) directory = snapshot.directory;
+  if (snapshot.selected) {
+    const selected = conversation(snapshot.selected);
+    history.set(selected.cascadeId, selected);
+  }
+  const next = conversation(snapshot);
+  if (env !== snapshot.environmentId || activeId !== next.cascadeId) {
+    if (env !== snapshot.environmentId) {
+      env = snapshot.environmentId;
+      history.clear();
+      directory = snapshot.directory || new Map();
+      usage = {};
+    }
+    // Cached views are snapshots. Only the active projection is live.
+    for (const c of history.values()) {
+      if (c.isRunning) history.set(c.cascadeId, {...c, isRunning:false, isMainRunning:false, mainActivity:null});
+    }
+    activeId = next.cascadeId;
+    telemetryStore.setState({selectedConversationId: ''});
+    uiStore.setState({selectedAgentScope: 'all', ctxInspectorAgentId: 'main'});
+  }
+  history.delete(activeId);
+  history.set(activeId, next);
+  while (history.size > 32) {
+    const victim = [...history.keys()].find(k => k !== activeId && k !== snapshot.selected?.threadId);
+    history.delete(victim);
+  }
+  publish();
+}
+
+export function acceptUsage(environmentId, request, result) {
+  const s = telemetryStore.getState();
+  if (environmentId !== env || !matchesConsumptionRange(request.range, s.selectedTimeRange,
+      s.customStartMs, s.customEndMs)) return;
+  const summary = result.data;
+  const status = result.error ? 'error' : !summary ? 'loading' :
+    summary.accessRequests?.length ? 'restricted' : 'ready';
+  usage = { ...(summary ? aggregate(summary, request) : {}), usageState: status };
+  telemetryStore.setState({syncState: result.error ? 'error' : result.isPending ? 'syncing' : 'idle'});
+  publish();
+}
+export function selectConsumptionTimeRange(selectedTimeRange, custom = {}) {
+  const s = telemetryStore.getState();
+  telemetryStore.setState({selectedTimeRange, customStartMs: custom.customStartMs ?? s.customStartMs,
+    customEndMs: custom.customEndMs ?? s.customEndMs});
+}
+export function selectConversation(id) {
+  telemetryStore.setState({selectedConversationId: (history.has(id) || directory.has(id)) ? id : ''});
+  publish();
+}
+export async function saveSettingsPatch(patch) {
+  const next = normalize({...settings, ...patch});
+  localStorage.setItem(preferences, JSON.stringify(next));
+  settings = next;
+  setI18nLanguage(next.language);
+  publish();
+  return {ok: true, settings};
+}
+export async function resetAllSettings() {
+  const result = await saveSettingsPatch(normalize());
+  telemetryStore.setState(s => ({settingsResetSeq: s.settingsResetSeq + 1}));
+  return result;
+}
+export async function fetchTelemetry({force} = {}) {
+  if (force) telemetryStore.setState(s => ({refresh:s.refresh + 1}));
+  publish();
+  return telemetryStore.getState().telemetry;
+}
+export const wakeTelemetryLoop = publish;
+export const prefetchConsumptionPresets = () => Promise.resolve(false);
+export const triggerPluginUpdate = async () => ({ok:false});

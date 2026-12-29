@@ -1,0 +1,873 @@
+/*
+ * 步骤明细与模型汇总数据表样式表 (views-tables.css).
+ * 包含：
+ * 1. 表格专属自定义滚动容器修饰 (.table-scroll-host)
+ * 2. 表格滚动视口 (.table-viewport)
+ * 3. 粘性表头与紧凑高密度数据表 (.data-table)
+ */
+
+/* --- 1. 表格专属滚动容器与视口 (Table Scroll Host & Viewport) --- */
+.table-scroll-host {
+  flex: 1;
+  min-height: 0;
+  gap: 4px;
+  padding-top: 2px;
+  padding-right: 0;
+  border: none;
+  border-top: 1px solid var(--border-hairline);
+  border-radius: 0;
+  background: var(--surface-panel);
+}
+
+.panel > .table-scroll-host {
+  margin-right: calc(-1 * var(--space-5) + 2px);
+}
+
+.panel > .table-scroll-host > .custom-scroll-content {
+  padding-right: calc(var(--space-5) - 2px);
+}
+
+.table-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--surface-panel);
+}
+
+.table-viewport.is-step-table {
+  overflow-x: auto;
+  overflow-anchor: none;
+}
+
+/* --- 2. 粘性表头数据表 (Sticky-Header Data Table) --- */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-base-sm);
+}
+
+.data-table th,
+.data-table td {
+  padding: calc(8px * var(--ui-font-scale, 1)) calc(8px * var(--ui-font-scale, 1));
+  text-align: center;
+  font-size: var(--fs-base-sm);
+  border-bottom: 1px solid var(--border-hairline);
+  white-space: nowrap;
+}
+
+.data-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table.is-cols-locked {
+  table-layout: fixed;
+}
+
+.data-table.is-cols-locked td:not(:first-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.data-table th.is-right,
+.data-table td.is-right {
+  text-align: center;
+}
+
+.data-table th:first-child,
+.data-table td:first-child {
+  padding-left: calc(8px * var(--ui-font-scale, 1));
+  padding-right: calc(8px * var(--ui-font-scale, 1));
+}
+
+.data-table th:last-child,
+.data-table td:last-child {
+  text-align: center;
+  padding-left: calc(8px * var(--ui-font-scale, 1));
+  padding-right: calc(8px * var(--ui-font-scale, 1));
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-panel);
+  color: var(--text-muted);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.data-table th.is-sortable {
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--dur-instant) var(--ease-fast);
+}
+
+.data-table th.is-sortable:hover {
+  color: var(--text-primary);
+}
+
+.data-table th.is-sorted {
+  color: var(--accent-primary);
+}
+
+.step-th-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  vertical-align: middle;
+}
+
+.data-table th:last-child .step-th-inner,
+.data-table th.is-right .step-th-inner {
+  justify-content: center;
+}
+
+.steps-data-table th[data-col="step"],
+.steps-data-table td[data-col="step"] {
+  width: 1%;
+  padding-left: calc(8px * var(--ui-font-scale, 1));
+  padding-right: calc(8px * var(--ui-font-scale, 1));
+}
+
+.steps-data-table th[data-col="time"],
+.steps-data-table td[data-col="time"] {
+  width: 1%;
+  padding-left: calc(8px * var(--ui-font-scale, 1));
+  padding-right: calc(8px * var(--ui-font-scale, 1));
+}
+
+.steps-data-table th[data-col="model"],
+.steps-data-table td[data-col="model"] {
+  padding-left: calc(8px * var(--ui-font-scale, 1));
+  padding-right: calc(8px * var(--ui-font-scale, 1));
+}
+
+.steps-data-table th.is-right,
+.steps-data-table td.is-right {
+  width: 14%;
+  padding-left: calc(8px * var(--ui-font-scale, 1));
+  padding-right: calc(8px * var(--ui-font-scale, 1));
+}
+
+.step-sort-icon {
+  flex-shrink: 0;
+  color: var(--accent-primary);
+}
+
+.step-sort-icon[hidden] {
+  display: none !important;
+}
+
+.data-table tbody tr:not(.step-vspacer):not(.step-vsizer):hover {
+  background: var(--surface-hover);
+}
+
+.data-table tbody tr.step-vspacer,
+.data-table tbody tr.step-vspacer:hover,
+.data-table tbody tr.step-vsizer,
+.data-table tbody tr.step-vsizer:hover {
+  background: transparent !important;
+  pointer-events: none;
+}
+
+.data-table tbody tr.step-vsizer {
+  visibility: hidden;
+  height: 0;
+}
+
+.data-table tbody tr.step-vsizer td {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border: none !important;
+  line-height: 0;
+  height: 0;
+}
+
+.data-table tbody tr.step-vsizer.has-bold-first td:first-child {
+  font-weight: 600;
+}
+
+.step-vsizer-inner {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.data-table tbody tr.step-vspacer td.step-vspacer-cell {
+  padding: 0 !important;
+  border: none !important;
+  line-height: 0;
+}
+
+.step-model-cell {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: calc(var(--step-model-max-w, 176px) * var(--ui-font-scale, 1));
+  min-width: 0;
+  vertical-align: bottom;
+}
+
+.step-model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.steps-panel-header {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.steps-header-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.steps-header-controls .segmented {
+  flex: 0 0 auto;
+}
+
+.steps-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.steps-header-filters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.steps-header-filters[hidden] {
+  display: none !important;
+}
+
+.steps-inline-scope-select,
+.steps-inline-model-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 148px;
+}
+
+.steps-inline-scope-select .select-trigger,
+.steps-inline-model-select .select-trigger {
+  min-height: calc(25px * var(--ui-font-scale, 1));
+  height: auto;
+  padding: 2px 10px;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-md);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-primary) 7.5%, var(--surface-panel));
+}
+
+.steps-inline-scope-select .select-trigger:hover,
+.steps-inline-model-select .select-trigger:hover {
+  background: color-mix(in srgb, var(--text-primary) 11.5%, var(--surface-panel));
+}
+
+.steps-inline-scope-select.is-open .select-trigger,
+.steps-inline-model-select.is-open .select-trigger {
+  background: color-mix(in srgb, var(--text-primary) 14%, var(--surface-panel));
+}
+
+/* --- 2.5 极简对话轮次导轨与起点圆点 (Minimalist Turn Rail & Prompt Preview) --- */
+.steps-data-table.has-turn-rail th:first-child,
+.steps-data-table.has-turn-rail td:first-child {
+  padding-left: 17px;
+  padding-right: 17px;
+}
+
+.steps-data-table td:first-child {
+  position: relative;
+}
+
+.turn-rail {
+  --rail-line: color-mix(in srgb, var(--text-secondary) 28%, var(--border-hairline));
+  --rail-dot: color-mix(in srgb, var(--accent-primary) 52%, var(--text-secondary));
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  left: 5px;
+  width: 8px;
+  pointer-events: none;
+}
+
+.turn-rail.is-latest {
+  --rail-line: color-mix(in srgb, var(--accent-primary) 62%, var(--surface-panel));
+  --rail-dot: var(--accent-primary);
+}
+
+.steps-data-table tbody tr:hover .turn-rail {
+  --rail-line: color-mix(in srgb, var(--accent-primary) 78%, var(--surface-panel));
+  --rail-dot: var(--accent-primary);
+}
+
+.turn-rail::before {
+  content: '';
+  position: absolute;
+  left: 3.25px;
+  width: 1.5px;
+  background: var(--rail-line);
+}
+
+.turn-rail:not(.has-up):not(.has-down)::before {
+  display: none;
+}
+
+.turn-rail.has-up.has-down::before {
+  top: 0;
+  bottom: 0;
+}
+
+.turn-rail.has-up:not(.has-down)::before {
+  top: 0;
+  bottom: 50%;
+}
+
+.turn-rail.has-down:not(.has-up)::before {
+  top: 50%;
+  bottom: 0;
+}
+
+.turn-rail.is-cap::after,
+.turn-rail.is-origin::after {
+  content: '';
+  box-sizing: border-box;
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-pill);
+}
+
+.turn-rail.is-cap::after {
+  width: 3.5px;
+  height: 3.5px;
+  background: var(--rail-line);
+}
+
+.turn-rail.is-origin::after {
+  width: 6px;
+  height: 6px;
+  background: var(--surface-panel);
+  border: 1.5px solid var(--rail-dot);
+  box-shadow: 0 0 0 1px var(--surface-panel);
+}
+
+.turn-rail.is-latest.is-origin::after {
+  background: var(--rail-dot);
+}
+
+.turn-rail[hidden],
+.turn-prompt-tip[hidden] {
+  display: none !important;
+}
+
+/* 极简紧凑提问文本悬停预览气泡 */
+.turn-prompt-tip {
+  position: absolute;
+  z-index: 45;
+  max-width: min(286px, calc(100% - 16px));
+  padding: 5px 8px;
+  font-size: var(--fs-sm);
+  line-height: 1.42;
+  color: var(--text-primary);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-popover);
+  white-space: pre-line;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  pointer-events: none;
+  animation: anim-popover-in var(--dur-instant) var(--ease-fast);
+}
+
+/* --- 2.6 单步压缩与异常着色、筛选条及悬停诊断卡 --- */
+.data-table tbody tr.is-compaction {
+  background: color-mix(in srgb, var(--accent-primary) 11%, transparent);
+}
+
+.data-table tbody tr.is-compaction:hover {
+  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+}
+
+.data-table tbody tr.is-compaction td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent-primary);
+}
+
+.data-table tbody tr.is-compaction td:first-child > span:not(.agent-badge):not(.turn-rail) {
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.data-table tbody tr.is-anomaly-warn {
+  background: color-mix(in srgb, var(--metric-warn) 11%, transparent);
+}
+
+.data-table tbody tr.is-anomaly-warn:hover {
+  background: color-mix(in srgb, var(--metric-warn) 18%, transparent);
+}
+
+.data-table tbody tr.is-anomaly-warn td:first-child {
+  box-shadow: inset 2px 0 0 var(--metric-warn);
+}
+
+.data-table tbody tr.is-anomaly-warn td:first-child > span:not(.agent-badge):not(.turn-rail) {
+  color: var(--metric-warn);
+  font-weight: 600;
+}
+
+.data-table tbody tr.is-anomaly-danger {
+  background: color-mix(in srgb, var(--metric-danger) 13%, transparent);
+}
+
+.data-table tbody tr.is-anomaly-danger:hover {
+  background: color-mix(in srgb, var(--metric-danger) 20%, transparent);
+}
+
+.data-table tbody tr.is-anomaly-danger td:first-child {
+  box-shadow: inset 2px 0 0 var(--metric-danger);
+}
+
+.data-table tbody tr.is-anomaly-danger td:first-child > span:not(.agent-badge):not(.turn-rail) {
+  color: var(--metric-danger);
+  font-weight: 600;
+}
+
+.step-anomaly-tip {
+  position: absolute;
+  z-index: 46;
+  max-width: min(300px, calc(100% - 16px));
+  min-width: min(176px, calc(100% - 16px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  line-height: 1.38;
+  color: var(--text-primary);
+  background: var(--surface-panel);
+  border: 1px solid color-mix(in srgb, var(--metric-warn) 42%, var(--border-strong));
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
+  pointer-events: none;
+  animation: anim-popover-in var(--dur-instant) var(--ease-fast);
+}
+
+.step-anomaly-tip.is-scrollable {
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+
+.step-anomaly-tip.is-constrained {
+  padding: 6px var(--space-3);
+  gap: 5px;
+}
+
+.step-anomaly-tip.is-danger {
+  border-color: color-mix(in srgb, var(--metric-danger) 46%, var(--border-strong));
+}
+
+.step-anomaly-tip.is-compaction {
+  border-color: color-mix(in srgb, var(--accent-primary) 46%, var(--border-strong));
+  font-variant-numeric: tabular-nums;
+}
+
+.step-anomaly-tip.is-timing {
+  min-width: min(174px, calc(100% - 16px));
+  padding: 10px 14px;
+  gap: 7px;
+  border-color: var(--border-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.step-anomaly-tip[hidden],
+.step-anomaly-tip-step[hidden],
+.step-anomaly-tip-sub[hidden],
+.step-anomaly-tip-list[hidden],
+.step-anomaly-tip-hint[hidden] {
+  display: none !important;
+}
+
+.step-anomaly-tip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  row-gap: 2px;
+}
+
+.step-anomaly-tip-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--metric-warn);
+}
+
+.step-anomaly-tip-step {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.step-anomaly-tip.is-danger .step-anomaly-tip-title {
+  color: var(--metric-danger);
+}
+
+.step-anomaly-tip.is-compaction .step-anomaly-tip-title {
+  color: var(--accent-primary);
+}
+
+.step-anomaly-tip.is-timing .step-anomaly-tip-title {
+  color: var(--text-primary);
+}
+
+.step-anomaly-tip-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.step-anomaly-tip.is-compaction .step-anomaly-tip-sub {
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.step-anomaly-tip.is-timing .step-anomaly-tip-sub {
+  font-size: var(--fs-base-sm);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.step-anomaly-tip-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.step-anomaly-tip.is-timing .step-anomaly-tip-list {
+  padding-top: 7px;
+  gap: 5px;
+}
+
+.step-anomaly-tip-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.step-anomaly-tip-row {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.step-anomaly-tip.is-compaction .step-anomaly-tip-row {
+  font-weight: 600;
+}
+
+.step-anomaly-tip-row.is-kv {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  row-gap: 2px;
+  font-weight: 400;
+}
+
+.step-anomaly-tip-k {
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.step-anomaly-tip-v {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  text-align: right;
+}
+
+.step-anomaly-tip-row.is-danger {
+  color: var(--metric-danger);
+}
+
+.step-anomaly-tip-detail {
+  font-size: var(--fs-2xs);
+  line-height: 1.35;
+  color: var(--text-muted);
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.step-anomaly-tip-hint {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.steps-export-menu {
+  flex-shrink: 0;
+}
+
+/* 嵌入实时监控的调用明细面板与自适应表格高度 */
+.steps-embedded-panel {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.steps-embedded-panel > .table-viewport {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding-top: 2px;
+  border-top: 1px solid var(--border-hairline);
+  overflow-y: hidden;
+}
+
+.steps-embedded-panel .data-table th {
+  position: static;
+}
+
+/* Steps 3-way View Mode Switch (Dot-Matrix / Curve / Table) */
+.steps-view-mode-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-track);
+  border: 1px solid var(--border-hairline);
+  flex: 0 0 auto;
+}
+
+.steps-view-mode-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 3);
+  height: calc(100% - 4px);
+  border-radius: var(--radius-pill);
+  background: var(--surface-panel);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  transition: transform 240ms var(--ease-fast);
+  pointer-events: none;
+}
+
+.steps-view-mode-btn {
+  position: relative;
+  z-index: 1;
+  appearance: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3.5px;
+  white-space: nowrap;
+  transition: color 160ms var(--ease-fast);
+}
+
+.steps-view-mode-btn:focus {
+  outline: none;
+}
+
+.steps-view-mode-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--accent-primary);
+}
+
+.steps-view-mode-btn:hover:not(.is-active) {
+  color: var(--text-primary);
+}
+
+.steps-view-mode-btn.is-active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.steps-view-mode-btn .svg-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+/* 2x2 Synchronized 4-Metric Step Trend Chart (Dot-Matrix & Curve) */
+.step-trend-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.step-trend-wrap[hidden] {
+  display: none !important;
+}
+
+.step-quad-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.step-quad-grid[hidden] {
+  display: none !important;
+}
+
+.step-quad-cell {
+  border-radius: 13px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: crosshair;
+  user-select: none;
+  transition: background 160ms var(--ease-fast), border-color 160ms var(--ease-fast);
+}
+
+.step-quad-cell:hover {
+  background: var(--surface-hover);
+}
+
+.step-quad-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.2;
+}
+
+.step-quad-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.step-quad-val {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.step-quad-num {
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.step-quad-unit {
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.step-quad-unit[hidden] {
+  display: none !important;
+}
+
+.step-trend-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.step-trend-dot.is-tps {
+  background: var(--accent-primary);
+}
+
+.step-trend-dot.is-ttft {
+  background: var(--metric-warn);
+}
+
+.step-trend-dot.is-cache {
+  background: var(--metric-ok);
+}
+
+.step-trend-dot.is-cost {
+  background: var(--ctx-subagent-msg);
+}
+
+.step-quad-canvas-box {
+  position: relative;
+  width: 100%;
+  height: 62px;
+}
+
+.step-quad-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.step-trend-empty {
+  min-height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.step-trend-empty[hidden] {
+  display: none !important;
+}
