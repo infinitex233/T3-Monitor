@@ -48,8 +48,11 @@ export function useT3Monitor(React, useQuery, server, snapshot) {
   const [tick, setTick] = React.useState(0);
   const request = React.useMemo(() => root && key && environmentId
     ? usageRequest(telemetryStore.getState()) : null, [root, key, environmentId, tick]);
-  const atom = React.useMemo(() => request
-    ? server.usageSummary({environmentId, input:request.input}) : null, [request, environmentId]);
+  const atom = React.useMemo(() => {
+    if (!request || typeof server?.usageSummary!=='function') return null;
+    try { return server.usageSummary({environmentId,input:request.input}); }
+    catch { return null; }
+  }, [request,environmentId]);
   const result = useQuery(atom);
 
   React.useLayoutEffect(() => {
@@ -59,7 +62,8 @@ export function useT3Monitor(React, useQuery, server, snapshot) {
   }, [root]);
   React.useLayoutEffect(() => {
     if (!root) return;
-    return watchThreads(latest);
+    try { return watchThreads(latest); }
+    catch (error) { console.warn('T3 Monitor thread API unavailable', error); }
   }, [root, environmentId, threadId, thread?.id]);
   React.useLayoutEffect(() => {
     if (root) latest.update?.();

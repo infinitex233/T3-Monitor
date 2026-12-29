@@ -54,8 +54,8 @@ export function validTurns(p) {
 // Provider arrays are immutable snapshots. Keep unchanged historical rows across
 // live projection updates, but always recheck the final turn counters first.
 const memo = new WeakMap();
-const forSpeed = r => r.decodeStartSec == null || r.decodeStartSec === r.nativeTtftSec
-  ? r : {...r,nativeTtftSec:r.decodeStartSec};
+const forSpeed = r => r.decodeStartSec==null ? r :
+  {...r,nativeTtftSec:r.decodeStartSec,outputTokens:r.decodeTokens??r.outputTokens};
 function requestSteps(turn, records, cascadeId, model) {
   const usage=turn.turnTokenUsage;
   const running = turn.status==='running';

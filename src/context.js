@@ -1,5 +1,5 @@
 // Compose one window only. An in-flight host snapshot can be newer than its
-// local route file. Never spread an old breakdown over a different prompt.
+// local measurement. Never spread an old breakdown over a different prompt.
 const valid = n => Number.isSafeInteger(n) && n>=0;
 export function contextWindow(ctx, request) {
   const limitTokens=ctx?.maxTokens || request?.limitTokens;
@@ -24,7 +24,7 @@ export function contextWindow(ctx, request) {
   const output=used-prompt;
   if (matches && parts && Object.values(parts).every(valid) &&
       Object.values(parts).reduce((n,v)=>n+v,0)===prompt) {
-    return {...parts,...base,assistantTokens:output,source:'magpie'};
+    return {...parts,...base,assistantTokens:output,source:'localEstimate'};
   }
   const cache=ctx?.cachedInputTokens ?? (matches ? native.cacheReadTokens : undefined);
   return {...base,assistantTokens:output,...(valid(cache) && cache<=prompt

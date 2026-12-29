@@ -328,7 +328,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
     updateCell: (refs, st) => {
       patchText(refs.valEl, formatMetric(st.ttftSec, 's'));
       patchAttr(refs.td,'title',st.ttftSec == null ? null :
-        [st.ttftSource==='magpie' ? 'Magpie' : '', Math.round(st.ttftSec*1000)+' ms'].filter(Boolean).join(' · '));
+        [st.ttftSource==='otel' ? 'Codex · OTLP' : st.ttftSource==='history' ? t('ttft.history') : '', Math.round(st.ttftSec*1000)+' ms'].filter(Boolean).join(' · '));
       const tone = getTtftToneClass(st.ttftSec);
       patchAttr(refs.valEl, 'class', tone || null);
     },

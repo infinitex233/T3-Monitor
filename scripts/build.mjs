@@ -9,7 +9,9 @@ const out = path.join(root, '.work', 'staged');
 const destDir = path.join(root,'dist');
 
 // Read only the embedded web client's packed regular files. Never write to the installation.
-const archive = fs.readFileSync(path.join(resources, 'server.asar'));
+const archiveFile=path.join(resources,'server.asar');
+const source=fs.statSync(archiveFile);
+const archive = fs.readFileSync(archiveFile);
 const base = 8 + archive.readUInt32LE(4);
 const header = JSON.parse(archive.toString('utf8', 16, 16 + archive.readUInt32LE(12)));
 function bytes(entry) {
@@ -21,7 +23,7 @@ function bytes(entry) {
 }
 const { version } = JSON.parse(bytes(header.files['package.json']));
 const client = header.files.apps.files.server.files.dist.files.client;
-const candidates = Object.keys(client.files.assets.files).filter(f=>/^ChatView-[^/]+[.]js$/.test(f));
+const candidates = Object.keys(client.files.assets?.files??{}).filter(f=>/^ChatView-[^/]+[.]js$/.test(f));
 const chatAsset = 'assets/'+candidates[0];
 let patched;
 try {
@@ -80,6 +82,23 @@ const styles = ['tokens','base','animations','controls','views-overview','views-
 const css = styles.map(name => fs.readFileSync(path.join(root, 'src', 'styles', name + '.css'), 'utf8')).join('\n');
 fs.writeFileSync(path.join(target, 'styles.js'), 'export default ' + JSON.stringify(css));
 fs.cpSync(target,path.join(out,bundle),{recursive:true});
+// Preserve only the locally generated snapshots during a frontend exchange.
+// Never include the database or the telemetry receiver in the web bundle.
+const local=path.join(destDir,'monitor','local');
+if (fs.existsSync(path.join(destDir,'.t3-monitor')) && fs.existsSync(local) &&
+    !fs.lstatSync(local).isSymbolicLink()) {
+  for (const env of fs.readdirSync(local,{withFileTypes:true})) {
+    if (!env.isDirectory() || !/^[a-f0-9]{64}$/.test(env.name)) continue;
+    const dir=path.join(target,'local',env.name);
+    fs.mkdirSync(dir,{recursive:true});
+    for (const file of fs.readdirSync(path.join(local,env.name),{withFileTypes:true}))
+      if (file.isFile() && /^(index|[a-f0-9]{64})\.json$/.test(file.name))
+        fs.copyFileSync(path.join(local,env.name,file.name),path.join(dir,file.name));
+  }
+}
+const current=fs.statSync(archiveFile);
+if (source.mtimeMs!==current.mtimeMs || source.size!==current.size) throw new Error('T3 updated during build');
+fs.writeFileSync(path.join(out,'.t3-archive'),source.mtimeMs+':'+source.size);
 fs.writeFileSync(path.join(out, 'index.html'), html);
 if (fs.existsSync(destDir) && (fs.lstatSync(destDir).isSymbolicLink() ||
     !fs.existsSync(path.join(destDir,'.t3-monitor')))) throw new Error('Unmanaged dist');

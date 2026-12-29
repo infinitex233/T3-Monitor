@@ -9,24 +9,26 @@ Use a recent Node.js release with built-in SQLite and Zstandard support. From th
     npm run build
     npm start
 
+For request-level Codex timing, run **node scripts/telemetry.mjs enable** once in a second terminal when T3 is idle. It adds local OTLP export to the T3 Codex launch arguments and disables prompt logging. The model provider, proxy and global Codex configuration stay unchanged. New Codex App Servers pick up this setting. Use **status** to check or **disable** to remove these arguments. Optionally pass a provider instance ID after the action. Changing provider configuration can interrupt active sessions, so the script refuses changes during unfinished runs. Builds and routine collection never write provider settings.
+
 In T3 Code choose **View → Use Custom Frontend…** and select the absolute path of the **dist** folder. Restore the bundled frontend from the same menu. The build reads the installed server archive and leaves the installation untouched.
 
 The collector runs until stopped. Start it again after signing in to Windows. There is no scheduled task or startup entry. For a one-time refresh with the collector stopped, run **node scripts/watch.mjs --once**. Removing **.work/collector.pid** stops a hidden instance on its next polling cycle.
 
-The build discovers the installed ChatView and checks its structure. It has no version allowlist or fixed asset digest. The collector watches the installed archive for updates. If integration points cannot be identified unambiguously, the build keeps the native client and reports exit code 2. Future layout or database changes can require an adapter update.
+The build discovers the installed ChatView and checks its structure. It has no version allowlist or fixed asset digest. The collector checks the archive timestamp and size for updates, including between restarts. It stages the new client separately and preserves the existing frontend on build errors. If integration points cannot be identified unambiguously, the build keeps the native client and reports exit code 2. Future layout or database changes can require an adapter update.
 
 ## Measurement sources
 
 - T3 provides the session directory, provider turns, context limit and environment-wide usage summary. The collector reads local, non-archived provider turns. It never adds context usage to billed tokens. The Usage tab follows T3 permissions, scope and pricing.
-- AGY Monitor contributes its accounting tuple reader, speed measurement, sample filters, median, TTFT summary, model normalization and pricing code. Run **npm run sync:agy** to refresh the vendored modules from the sibling AGY-Monitor checkout, then rebuild and restart the collector.
-- Codex request records are deduplicated by response ID. When T3 supplies complete turn totals, native input and output must reconcile with those totals. Otherwise the monitor keeps the turn summary. It never derives latency or generation rate from the arrival of a final chat message.
-- For requests routed through Magpie, the optional reader matches local usage records by native session, response ID and token counts. The first-content time uses **ttft_ms**. Earlier reasoning can start the speed measurement. The prompt mix comes from matching route records, including compressed daily logs. The breakdown is estimated by Magpie and must reconcile with the counted input. T3 supplies the context limit and the latest output is counted once.
-- Without a matching gateway record, Codex can report first-token time for the first request of a completed turn. A stream item can supply a speed observation without establishing TTFT. Missing measurements appear as a dash. Without prompt categories the monitor uses the input, cache and output counters available for that snapshot.
-- Local inputs default to the T3 user data directory, Codex home, AGY Monitor panel data directory and the portable Magpie data directory or user configuration directory. Override with **T3_USERDATA_DIR**, **CODEX_HOME**, **USAGE_MONITOR_DATA_DIR** and **MAGPIE_DATA_DIR**. Start portable Magpie before the collector for automatic discovery.
+- Antigravity uses the vendored AGY Monitor SQLite and Protobuf readers against native conversation databases. It shares model-step extraction, speed filters, median, TTFT summary and pricing code. No second monitor or gateway is required. Developers can run **npm run sync:agy** to refresh vendored sources from a sibling checkout.
+- Codex rollout usage records are deduplicated by response ID. Input and output must reconcile with completed T3 turn totals. Otherwise the monitor keeps the T3 summary. Prior numerical timings can migrate from existing snapshots if the turn, request position, model, token counts and completion time agree.
+- The built-in receiver matches stream observations by session, input, cache, output and completion time. Ambiguous matches are ignored. First content is the first observed text or tool argument delta. Earlier reasoning can start the decode window. If reasoning is hidden, only answer tokens count toward observed decode speed. Unreliable rates stay blank. Without stream telemetry a completed turn can supply first-request latency and rollout items may provide a speed observation.
+- Local context estimates use instructions, tools, messages, tool results and post-compaction history. UTF-8 length estimates are reconciled to the reported input. The latest output is counted once. Missing data can remain unclassified. Base64 image content is excluded from text counts.
+- Override data locations with **T3_USERDATA_DIR**, **CODEX_HOME** and **T3_MONITOR_DATA_DIR**. The monitor keeps its own SQLite database and private receiver path in the **t3-monitor** subdirectory of T3 user data, outside the web frontend.
 
 ## Privacy and tests
 
-The local snapshots in **dist/monitor/local** contain thread and turn identifiers, model labels, timing and numeric usage. The collector opens no network listener and exports no prompts, tool arguments, account names or credentials. Keep **dist** and **.work** private. Both are ignored by Git. Never publish or serve the built folder as a public site.
+The collector binds only to **127.0.0.1:43187**. It accepts OTLP JSON on a per-installation path, rejects browser origins and discards event bodies and unrelated attributes. Timing records contain hashed session keys, timestamps and counts. Local snapshots in **dist/monitor/local** contain turn and thread identifiers, model labels and numeric measurements. Keep the database, receiver path, **dist** and **.work** private. Do not publish the built folder as a public site.
 
     npm test
     python test/browser.py

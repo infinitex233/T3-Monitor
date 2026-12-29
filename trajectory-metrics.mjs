@@ -3771,4 +3771,4 @@ export function extractSwarmMetaFromSteps(rawSteps = []) {
 
 
 // T3 adapter uses the same request checks with native provider records.
-export { measureDecodeSpeed, filterRelativeHeldBursts };
+export { measureDecodeSpeed, filterRelativeHeldBursts, estimateUtf8Tokens };

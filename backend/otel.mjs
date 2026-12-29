@@ -1,0 +1,93 @@
+import http from 'node:http';
+import { gunzipSync } from 'node:zlib';
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { dataDir } from './measurements.mjs';
+
+const number=v=>typeof v==='number'?v:typeof v==='string' && /^\d+$/.test(v)?Number(v):NaN;
+const textDeltas=new Set(['response.output_text.delta','response.function_call_arguments.delta',
+  'response.custom_tool_call_input.delta','response.refusal.delta','response.audio_transcript.delta']);
+const reasoning=/^response\.reasoning(?:_summary)?(?:_text)?\.delta$/;
+const allowed=new Set(['event.name','event.kind','event.timestamp','duration_ms','conversation.id',
+  'input_token_count','cached_token_count','output_token_count','status','status_code']);
+
+// Codex emits one SSE completion for the stream and a second usage-bearing
+// completion. Ignore the former. Derive first content from delta timestamps,
+// never from response.created, output_item.added or the turn timer.
+export function streamEvents(store) {
+  const active=new Map();
+  function accept(r) {
+    const a=Object.create(null);
+    for (const {key,value} of r.attributes || []) {
+      if (allowed.has(key)) a[key]=value?.stringValue ?? value?.intValue ?? value?.doubleValue;
+    }
+    const id=a['conversation.id'], name=a['event.name'], kind=a['event.kind'];
+    const at=Date.parse(a['event.timestamp']);
+    if (typeof id!=='string' || !id || id.length>128 || !Number.isFinite(at)) return;
+    if (name==='codex.api_request' || name==='codex.websocket_request') {
+      const duration=number(a.duration_ms);
+      const status=number(a.status_code??a.status);
+      active.delete(id);
+      if (status>=400 || !Number.isFinite(duration) || duration<0 || duration>3600000) return;
+      if (active.size>=1024) active.delete(active.keys().next().value);
+      active.set(id,{start:at-Math.round(duration),last:at});
+      return;
+    }
+    if (name!=='codex.sse_event' && name!=='codex.websocket_event') return;
+    const state=active.get(id);
+    if (!state || at<state.last) return;
+    state.last=at;
+    if (at-state.start>3600000 || ['response.failed','response.incomplete','error'].includes(kind)) {
+      active.delete(id);
+    } else if (reasoning.test(kind)) {
+      state.think??=at-state.start;
+    } else if (textDeltas.has(kind)) {
+      state.ttft??=at-state.start;
+      state.lastDelta=at;
+    } else if (kind==='response.completed' && a.input_token_count!=null) {
+      active.delete(id);
+      store.record(id,{...state,end:at,flow:state.lastDelta==null?null:state.lastDelta-state.start-state.ttft,
+        input:number(a.input_token_count),cache:number(a.cached_token_count??0),output:number(a.output_token_count)});
+    }
+  }
+  return data=>{
+    for (const resource of data.resourceLogs || [])
+      for (const scope of resource.scopeLogs || [])
+        for (const record of scope.logRecords || []) accept(record);
+  };
+}
+
+export function endpoint() {
+  fs.mkdirSync(dataDir,{recursive:true});
+  const file=path.join(dataDir,'receiver');
+  if (!fs.existsSync(file)) fs.writeFileSync(file,randomBytes(24).toString('hex'),{flag:'wx',mode:0o600});
+  const key=fs.readFileSync(file,'utf8').trim();
+  if(!/^[a-f0-9]{48}$/.test(key)) throw new Error('Invalid receiver key');
+  return {port:43187,route:'/t3-monitor/'+key+'/v1/logs'};
+}
+
+export function listen(store,{port,route}=endpoint()) {
+  const consume=streamEvents(store);
+  const max=8*1024*1024;
+  const server=http.createServer({requestTimeout:10000,headersTimeout:5000},async(req,res)=>{
+    if (req.method!=='POST'||req.url!==route||req.headers.origin||
+        req.headers.host!=='127.0.0.1:'+server.address()?.port ||
+        !/^application\/json\b/i.test(req.headers['content-type']||'')) {
+      res.writeHead(404).end();return;
+    }
+    try {
+      const chunks=[];
+      let size=0;
+      for await (const chunk of req) {
+        if ((size+=chunk.length)>max) { res.writeHead(413).end();return; }
+        chunks.push(chunk);
+      }
+      const data=Buffer.concat(chunks);
+      const raw=req.headers['content-encoding']==='gzip'?gunzipSync(data,{maxOutputLength:max}):data;
+      consume(JSON.parse(raw.toString('utf8')));
+      res.writeHead(200,{'Content-Type':'application/json'}).end('{}');
+    } catch { res.writeHead(400).end(); }
+  });
+  return server.listen(port,'127.0.0.1');
+}
