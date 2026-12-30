@@ -79,7 +79,7 @@ export function buildFallbackRunningConversations(
             s.role ||
             `${isSwarmW ? t('fmt.swarmAgent') : t('fmt.subAgent')} #${s.agentOrdinal || idx + 1}`,
           isRunning: Boolean(s.isRunning),
-          stepCount: Number(s.stepCount || 0),
+          stepCount: s.stepCount,
           lastModifiedMs: s.lastModifiedMs || 0,
           liveActivity: s.liveActivity || {
             phase: s.isRunning ? 'thinking' : isSwarmW && !isKilled ? 'waiting' : 'done',
@@ -455,11 +455,14 @@ export const LiveActivityWidget = defineComponent({
                 `${s.cascadeId}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}`
             )
             .join('|');
-          return `${locale}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.subagentCount}:${item.swarmCount || 0}:${item.runningSubagentCount}:${isExp}:${item.latestTokPerSec ?? ''}:${item.lastKnownTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${subSig}`;
+          return `${locale}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.stepCount}:${item.subagentCount}:${item.swarmCount || 0}:${item.runningSubagentCount}:${isExp}:${item.latestTokPerSec ?? ''}:${item.lastKnownTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${subSig}`;
         },
         createRow: createLiveTaskCard,
         updateRow: (refs, item) => {
-          const act = item.mainActivity || {
+          const act = item.mainActivity || (item.isMainRunning===false && item.runningSubagentCount>0 ? {
+            phase:'waiting_subagent',actionKey:'waiting_subagent',signature:'waiting_subagent',
+            startedAtMs:item.subagents?.find(a=>a.isRunning)?.startedAtMs,
+          } : null) || {
             phase: 'thinking',
             actionKey: 'thinking',
             label: t('live.thinking'),
@@ -677,7 +680,8 @@ export const LiveActivityWidget = defineComponent({
           );
 
           patchText(refs.mainPhase, mainLabel);
-          const progText = act.stepProgress ? `[${act.stepProgress}]` : '';
+          const progText = subCount && item.stepCount!=null ? t('header.convMetaSteps',{count:item.stepCount})
+            : act.stepProgress ? `[${act.stepProgress}]` : '';
           patchAttr(refs.mainProgress, 'hidden', !progText);
           if (progText) {
             patchText(refs.mainProgress, progText);
@@ -772,15 +776,16 @@ export const LiveActivityWidget = defineComponent({
                   ? formatLiveActivityLabel(subAct, 'live.running')
                   : formatLiveActivityLabel(subAct, idleFallbackKey);
                 const subDetail = formatLiveActivityDetail(subAct);
-                const subProg = subAct.stepProgress ? ` [${subAct.stepProgress}]` : '';
+                const subProg = sub.isRunning && sub.stepCount!=null ? ' · '+t('header.convMetaSteps',{count:sub.stepCount})
+                  : subAct.stepProgress ? ` [${subAct.stepProgress}]` : '';
                 const summaryStr = showSessionExtras
-                  ? sub.isRunning
+                  ? sub.isRunning || sub.stepCount==null
                     ? `${subLabel}${subProg}${subDetail ? ` · ${subDetail}` : ''}`
                     : isKilledSub
-                      ? t('live.killedWithSteps', { steps: sub.stepCount || 0 })
+                      ? t('live.killedWithSteps', { steps: sub.stepCount })
                       : isWaitingSub
-                        ? t('live.waitingWithSteps', { steps: sub.stepCount || 0 })
-                        : t('live.doneWithSteps', { steps: sub.stepCount || 0 })
+                        ? t('live.waitingWithSteps', { steps: sub.stepCount })
+                        : t('live.doneWithSteps', { steps: sub.stepCount })
                   : [`${subLabel}${subProg}`.trim(), subDetail].filter(Boolean).join(' ');
                 patchAttr(subRefs.subSummary, 'hidden', !summaryStr);
                 patchText(subRefs.subSummary, summaryStr);
@@ -806,7 +811,7 @@ export const LiveActivityWidget = defineComponent({
                   activityTimersMap.delete(`sub:${sub.cascadeId}`);
                   patchText(
                     subRefs.subElapsed,
-                    t('header.convMetaSteps', { count: sub.stepCount || 0 })
+                    sub.stepCount==null ? '—' : t('header.convMetaSteps', { count: sub.stepCount })
                   );
                 }
               },

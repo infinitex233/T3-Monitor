@@ -626,12 +626,12 @@ export const StepsDetailView = defineComponent({
           {
             value: 'main',
             label: t('fmt.mainAgent'),
-            meta: t('header.convMetaSteps', { count: mainAgent?.stepCount ?? 0 }),
+            meta: mainAgent?.stepCount==null ? '—' : t('header.convMetaSteps', { count: mainAgent.stepCount }),
           },
           ...subagents.map((s) => ({
             value: s.agentId,
             label: formatAgentLabel(s),
-            meta: t('header.convMetaSteps', { count: s.stepCount || 0 }),
+            meta: s.stepCount==null ? '—' : t('header.convMetaSteps', { count: s.stepCount }),
           })),
         ];
         inlineScopeSelect.setProps({

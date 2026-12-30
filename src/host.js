@@ -2,7 +2,7 @@ import { nativeHistory } from './native.js';
 import { mountWindowOverlay } from './components/layout/WindowOverlayShell.js';
 import { telemetryStore, acceptThread, acceptUsage } from './store/telemetryStore.js';
 import { getVisibleMonitorView, uiStore } from './store/uiStore.js';
-import { threadDirectory, usageRequest, combineUsage } from './telemetry.js';
+import { subagentRows, threadDirectory, usageRequest, combineUsage } from './telemetry.js';
 import styles from '../styles.js';
 
 function subscribe(listener) {
@@ -95,7 +95,9 @@ export function watchThreads(ref) {
   let directory, currentRows, timer, disposed = false, summaries = {};
   let selected = '', dropDetail = () => {};
   let activeAtom, selectedAtom;
-  const native = nativeHistory(environmentId,()=>[route,selected],next=>{
+  const childAtoms=new Map();
+  let familyIds=new Set(),firstRender=true;
+  const native = nativeHistory(environmentId,()=>[route,selected,...familyIds],next=>{
     summaries=next;
     directory=null;
     schedule();
@@ -114,17 +116,49 @@ export function watchThreads(ref) {
       }
       const id = telemetryStore.getState().selectedConversationId;
       const choice = id !== route && directory.has(id) ? id : '';
-      if (choice !== selected) {
+      const selectionChanged=choice!==selected;
+      if (selectionChanged) {
         dropDetail();
         selected = choice;
-        native.sync();
         selectedAtom = selected && atomFor(selected);
         dropDetail = selectedAtom ? registry.subscribe(selectedAtom, schedule) : () => {};
       }
-      const projection = activeAtom && registry.get(activeAtom)?.projection;
-      acceptThread({...snapshot, directory, requests:native.records(route), projection:projection || snapshot.projection,
-        selected: selected && {threadId:selected, requests:native.records(selected),thread:{...directory.get(selected),id:selected},
-          projection:registry.get(selectedAtom)?.projection}});
+      const nextIds=new Set(),watching=new Set();
+      function family(id,projection) {
+        const children=subagentRows(projection?.thread?.id===id ? projection : null,directory,id);
+        for (const child of children) {
+          const key=child.childThreadId;
+          if (!key) continue;
+          nextIds.add(key);
+          child.requests=native.records(key);
+          const row=directory.get(key);
+          child.thread={id:key,title:child.role,modelSelection:row?.modelSelection};
+          // Closed children have numeric snapshots. Subscribe only for live
+          // updates or when a provider/environment lacks a local snapshot.
+          if (!child.isRunning && (!native.checked(key) || child.requests?.$turns?.length)) continue;
+          watching.add(key);
+          try {
+            if (!childAtoms.has(key)) {
+              const atom=atomFor(key);
+              childAtoms.set(key,{atom,off:registry.subscribe(atom,schedule)});
+            }
+            child.projection=registry.get(childAtoms.get(key).atom)?.projection;
+          } catch { /* A missing child must not hide the main conversation. */ }
+        }
+        return {threadId:id,requests:native.records(id),projection,children};
+      }
+      const current=family(route,(activeAtom && registry.get(activeAtom)?.projection) || snapshot.projection);
+      const other=selected && {...family(selected,registry.get(selectedAtom)?.projection),
+        thread:{...directory.get(selected),id:selected,isRunning:directory.get(selected).isMainRunning}};
+      for (const [id,sub] of childAtoms) if (!watching.has(id)) {
+        sub.off();
+        childAtoms.delete(id);
+      }
+      const changed=nextIds.size!==familyIds.size || [...nextIds].some(id=>!familyIds.has(id));
+      familyIds=nextIds;
+      if (firstRender || changed || selectionChanged) native.sync();
+      firstRender=false;
+      acceptThread({...snapshot,...current,directory,selected:other});
     } catch (error) { console.error('T3 Monitor thread update failed', error); }
   }
   function schedule() {
@@ -138,7 +172,8 @@ export function watchThreads(ref) {
     if (current?.isRunning && (current.latestTokPerSec || current.lastKnownTokPerSec)) schedule();
   }, 10000);
   const offList = registry.subscribe(list, schedule);
-  const offChoice = telemetryStore.subscribe(s => [s.selectedConversationId, s.refresh], ()=>{schedule();native.sync();}, {immediate:false});
+  const offChoice = telemetryStore.subscribe(s => s.selectedConversationId, schedule, {immediate:false});
+  const offRefresh = telemetryStore.subscribe(s => s.refresh, native.sync, {immediate:false});
   document.addEventListener('visibilitychange', schedule);
   ref.update = () => {
     if (!offActive && route && ref.current.projection) {
@@ -148,13 +183,14 @@ export function watchThreads(ref) {
     schedule();
   };
   render();
-  native.sync();
   return () => {
     disposed = true;
     native.dispose();
     clearInterval(expiry);
     clearTimeout(timer);
-    offList(); offActive?.(); offChoice(); dropDetail();
+    offList(); offActive?.(); offChoice(); offRefresh(); dropDetail();
+    for (const sub of childAtoms.values()) sub.off();
+    childAtoms.clear();
     document.removeEventListener('visibilitychange', schedule);
     ref.update = null;
   };

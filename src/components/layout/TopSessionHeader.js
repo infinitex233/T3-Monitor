@@ -393,7 +393,8 @@ export const TopSessionHeader = defineComponent({
           'state-warn': true,
         });
       } else if (isRunning) {
-        const runningAgent = (telemetry?.activeConversation?.agents || []).find((a) => a.isRunning);
+        const runningAgent = actConv?.agents?.find(a=>a.agentId===aggregated?.activeAgentId && a.isRunning)
+          || actConv?.agents?.find(a=>a.isRunning);
         const runSuffix =
           hasSubagents && runningAgent ? ` · ${formatAgentBadgeText(runningAgent)}` : '';
         patchSvgIcon(statusIcon, 'dot');

@@ -121,9 +121,14 @@ function contextRecords(projection, turn, records) {
   return records[0].createdAtMs>=resetAt ? records : records.filter(r=>r.createdAtMs>=resetAt);
 }
 
-export function conversation({thread,threadId,projection,context,requests={}}, now=Date.now()) {
+function agentConversation({thread,threadId,projection,context,requests={}}, now, agent, familySamples) {
   const cascadeId=thread?.id || threadId || '';
-  const p=projection?.thread?.id===cascadeId ? projection : null;
+  const host=projection?.thread?.id===cascadeId ? projection : null;
+  // The child may be inspected inside its parent or selected on its own.
+  // A projected rollback must never be undone by an older local snapshot.
+  const p=requests.$turns?.length && !host?.providerTurns?.length &&
+    !host?.runs?.some(r=>r.status==='rolled_back')
+    ? {thread:{id:cascadeId},providerTurns:requests.$turns} : host;
   const turns=validTurns(p);
   const history=requests.$history;
   const before=history?.[0]?.beforeTurn;
@@ -144,14 +149,17 @@ export function conversation({thread,threadId,projection,context,requests={}}, n
       if (turn.tokenUsage?.usedTokens!=null) measuredTurn=turn;
     }
     if (rows[0].granularity==='request') samples.push(...requests[turn.id]);
-    for (const row of rows) steps.push({...row,stepIndex:steps.length+1});
+    for (const row of rows) steps.push({...row,stepIndex:steps.length+1,
+      agentId:agent?.agentId || 'main',agentCascadeId:cascadeId,agentIndex:agent?.index || 0,
+      agentKind:agent?'subagent':'main',agentOrdinal:agent?.index || 0,isMain:!agent,isSubagent:!!agent});
   }
   steps.sort((a,b)=>b.createdAtMs-a.createdAtMs || b.stepIndex-a.stepIndex);
   const last=steps[0], total=empty();
   for (const step of steps) add(total,{...step,calls:1,unpricedCalls:Number(step.costUsd==null)});
   const speedSummary=summarizeSpeed(samples.map(forSpeed));
   const ttftSummary=summarizeTtft(samples.filter(s=>s.ttftSource!=='unavailable'));
-  const isRunning=!!(thread?.isRunning || ['preparing','starting','running','waiting'].includes(thread?.activityRunStatus || thread?.status) ||
+  if (familySamples) for (const sample of samples) familySamples.push(sample);
+  const isRunning=agent?.isRunning ?? !!(thread?.isRunning || ['preparing','starting','running','waiting'].includes(thread?.activityRunStatus || thread?.status) ||
     turns.some(t=>t.status==='running') || thread?.latestRun?.status==='running');
   const lastContext=measuredTurn?.tokenUsage;
   const ctx=p ? context?.usedTokens != null && context.usedTokens===lastContext?.usedTokens
@@ -169,17 +177,17 @@ export function conversation({thread,threadId,projection,context,requests={}}, n
   const window=contextWindow(ctx,records,syncing);
   const used=window.totalTokens,max=window.limitTokens;
   const unpriced=total.unpricedCalls;
-  const subagents=subagentRows(p);
   const recent=steps.find(s=>s.tokPerSec && s.modelUpstream===last.modelUpstream &&
     s.turnId===last.turnId && now>=s.completedAtMs && now-s.completedAtMs<=120000);
   return {
     ...total,cascadeId,title:thread?.title || p?.thread.title || 'T3 Code',
-    agentId:'main',isMain:true,isRunning,isMainRunning:isRunning,loading:!!cascadeId && !p,
+    agentId:agent?.agentId || 'main',index:agent?.index || 0,agentKind:agent?'subagent':'main',
+    isMain:!agent,isRunning,isMainRunning:!agent && isRunning,loading:!!cascadeId && !p,
     model:last?.modelLabel || thread?.modelSelection?.model,
     activeBaseModelShort:last?.modelSummary.modelShort,
     activeBaseModelLabel:last?.modelSummary.modelLabel,
     activeModelUpstream:last?.modelUpstream,
-    stepCount:p && (steps.length || !p.messages?.length) ? steps.length : undefined,
+    stepCount:p && (steps.length || !p.messages?.length) ? steps.length : thread?.stepCount,
     recentSteps:steps,latestTokPerSec:isRunning && recent!==last ? null : last?.tokPerSec ?? null,
     lastKnownTokPerSec:isRunning ? recent?.tokPerSec ?? null : null,
     latestTtftSec:last?.ttftSec ?? null,
@@ -190,10 +198,67 @@ export function conversation({thread,threadId,projection,context,requests={}}, n
     latestCacheHitPct:last?.cacheHitPct ?? pct(ctx?.cachedInputTokens,ctx?.inputTokens),
     sessionCacheHitPct:steps.some(s=>s.cacheHitPct==null && s.inputTokens>0) ? null : total.cacheHitPct,
     latestPromptTokens:ctx?.inputTokens ?? (last?.granularity==='request'?last.inputTokens+last.cacheReadTokens:null),
-    context:window,contextUsedPct:pct(used,max),
-    subagentCount:subagents.length,runningSubagentCount:thread?.runningSubagentCount ?? subagents.filter(s=>s.isRunning).length,
-    subagents,mainActivity:isRunning ? activity(thread,p,time(turns.at(-1)?.startedAt)) : null,
+    context:window,contextUsedPct:used==null?null:pct(used,max),
+    mainActivity:isRunning ? activity(thread,p,time(turns.at(-1)?.startedAt) || agent?.startedAtMs) : null,
   };
+}
+
+// Closed children have immutable numeric snapshots. Reuse their rows during
+// main-stream updates, invalidating on a new snapshot or a changed badge.
+const completedChildren=new WeakMap();
+function childConversation(child, now, samples) {
+  const {cascadeId,requests,projection,thread,...meta}=child;
+  const cacheable=!child.isRunning && !projection && requests?.$turns?.length;
+  let saved=cacheable && completedChildren.get(requests);
+  if (!saved || saved.unit.cascadeId!==cascadeId || saved.unit.index!==child.index) {
+    const rows=[];
+    const unit=agentConversation({threadId:cascadeId,thread,projection,requests},now,child,rows);
+    saved={unit,rows};
+    if (cacheable) completedChildren.set(requests,saved);
+  }
+  for (const sample of saved.rows) samples.push(sample);
+  const {unit}=saved;
+  return {...unit,...meta,title:thread?.title || unit.title,liveActivity:unit.mainActivity,
+    stepCount:unit.stepCount ?? child.stepCount};
+}
+
+export function conversation(snapshot, now=Date.now()) {
+  const id=snapshot.thread?.id || snapshot.threadId;
+  const p=snapshot.projection?.thread?.id===id ? snapshot.projection : null;
+  const children=snapshot.children ?? subagentRows(p,snapshot.directory,id);
+  const samples=children.length ? [] : null;
+  const main=agentConversation(snapshot,now,null,samples);
+  if (!children.length) return {...main,subagents:[],subagentCount:0,
+    runningSubagentCount:snapshot.thread?.runningSubagentCount || 0};
+  const subagents=children.map(child=>childConversation(child,now,samples));
+  const agents=[main,...subagents];
+  const total=empty();
+  for (const unit of agents) add(total,unit);
+  const running=subagents.filter(a=>a.isRunning);
+  const latest=list=>list.reduce((a,b)=>(b.recentSteps[0]?.createdAtMs || b.startedAtMs || 0)>
+    (a.recentSteps[0]?.createdAtMs || a.startedAtMs || 0)?b:a);
+  const active=latest(main.isRunning ? [main,...running] : running.length ? running : agents);
+  const speedSummary=summarizeSpeed(samples.map(forSpeed));
+  const ttftSummary=summarizeTtft(samples.filter(s=>s.ttftSource!=='unavailable'));
+  const stepCount=agents.reduce((n,a)=>n+(a.stepCount || 0),0);
+  const incomplete=agents.some(a=>a.loading || a.stepCount>a.recentSteps.length);
+  const aggregated={
+    ...total,cascadeId:id,agentId:'all',agentKind:'all',stepCount,isRunning:main.isRunning || running.length>0,
+    activeAgentId:active.agentId,activeAgentKind:active.agentKind,activeAgentOrdinal:active.index,
+    activeBaseModelLabel:active.activeBaseModelLabel,activeBaseModelShort:active.activeBaseModelShort,
+    activeModelUpstream:active.activeModelUpstream,context:active.context,
+    latestTokPerSec:active.latestTokPerSec,lastKnownTokPerSec:active.lastKnownTokPerSec,
+    latestTtftSec:active.latestTtftSec,latestSpeedReason:active.latestSpeedReason,
+    latestStepCostUsd:active.latestStepCostUsd,latestPromptTokens:active.latestPromptTokens,
+    latestCacheHitPct:active.latestCacheHitPct,hasReportedUsage:agents.some(a=>a.hasReportedUsage),
+    sessionCostUsd:!incomplete && total.calls && !total.unpricedCalls ? total.costUsd : null,
+    sessionUnpricedCalls:total.unpricedCalls,sessionCacheHitPct:incomplete ||
+      agents.some(a=>a.inputTokens>0 && a.sessionCacheHitPct==null) ? null : total.cacheHitPct,
+    speedSummary,avgTokPerSec:speedSummary.avgTokPerSec,ttftSummary,
+  };
+  return {...main,agents,aggregated,subagents,hasSubagents:true,subagentCount:subagents.length,
+    runningSubagentCount:running.length,totalStepCount:stepCount,totalStepsAllAgents:stepCount,
+    isRunning:aggregated.isRunning};
 }
 
 const hour = 3600000;
@@ -305,15 +370,33 @@ export function aggregate(summary, request) {
   };
 }
 
-export function subagentRows(projection) {
-  return (projection?.subagents || []).map((agent, i) => ({
-    cascadeId: agent.childThreadId || agent.id,
-    agentId: agent.id, index: i + 1, agentOrdinal: i + 1, agentKind: 'subagent',
-    role: agent.title || agent.executedModel || agent.model || agent.driver,
-    isRunning: ['pending','running','waiting'].includes(agent.status),
-    liveActivity: { phase: agent.status === 'running' ? 'thinking' : agent.status,
-      startedAtMs: time(agent.startedAt), signature: agent.status },
-  }));
+// Reusing a reviewer creates another task on the same child thread. Preserve
+// its original ordinal and use the latest task only for status and title.
+export function subagentRows(projection,directory,parent=projection?.thread?.id) {
+  const tasks=new Map(),rolled=new Set(projection?.runs?.filter(r=>r.status==='rolled_back').map(r=>r.id));
+  const excluded=new Set();
+  for (const task of projection?.subagents || []) {
+    const id=task.childThreadId || task.id;
+    if (!id || id===parent || task.remoteChild || (task.threadId && task.threadId!==parent)) continue;
+    if (rolled.has(task.runId)) { excluded.add(id);continue; }
+    const old=tasks.get(id);
+    if (!old || time(task.startedAt)>=time(old.startedAt)) tasks.set(id,task);
+  }
+  for (const id of directory?.get(parent)?.memberCascadeIds || []) {
+    if (!tasks.has(id) && !excluded.has(id)) tasks.set(id,{childThreadId:id});
+  }
+  const result=[];
+  for (const [id,task] of tasks) {
+    const entry=directory?.get(id);
+    if (entry?.parentId && entry.parentId!==parent) continue;
+    const index=result.length+1;
+    result.push({cascadeId:id,agentId:id,index,agentOrdinal:index,agentKind:'subagent',
+      childThreadId:task.childThreadId,startedAtMs:time(task.startedAt) || entry?.startedAtMs,
+      role:task.title || entry?.title || task.executedModel || task.model || task.driver,
+      stepCount:entry?.stepCount,
+      isRunning:task.status ? ['pending','preparing','starting','running','waiting'].includes(task.status) : !!entry?.isRunning});
+  }
+  return result;
 }
 
 export function threadDirectory(threads, summaries = {}, projects = new Map()) {
@@ -324,11 +407,24 @@ export function threadDirectory(threads, summaries = {}, projects = new Map()) {
     const isRunning = ['preparing','starting','running','waiting'].includes(status);
     map.set(t.id, {
       title:t.title, cascadeId:t.id, isRunning, isMainRunning:isRunning,
+      parentId:t.lineage?.relationshipToParent==='subagent' && !t.lineage.sideChat ? t.lineage.parentThreadId : null,
+      startedAtMs:time(t.createdAt || t.activityRunStartedAt),
       runningSubagentCount:t.runningSubagentCount || 0,modelSelection:t.modelSelection,
       stepCount:summaries[t.id]?.stepCount,legacyTurns:summaries[t.id]?.legacyTurns,
       updatedAtMs:time(t.updatedAt), workspaceName:projects.get(t.projectId) || t.workspaceName,
       mainActivity:isRunning ? activity(t,null,time(t.activityRunStartedAt || t.latestRun?.startedAt)) : null,
     });
+  }
+  for (const row of [...map.values()].sort((a,b)=>a.startedAtMs-b.startedAtMs)) {
+    const parent=map.get(row.parentId);
+    if (parent && parent!==row) (parent.memberCascadeIds ??= []).push(row.cascadeId);
+  }
+  for (const row of map.values()) if (row.memberCascadeIds) {
+    row.subagents=subagentRows(null,map,row.cascadeId);
+    row.subagentCount=row.subagents.length;
+    row.runningSubagentCount=row.subagents.filter(a=>a.isRunning).length;
+    row.totalStepCount=row.subagents.reduce((n,a)=>n+(a.stepCount || 0),row.stepCount || 0);
+    row.isRunning ||= row.runningSubagentCount>0;
   }
   return map;
 }

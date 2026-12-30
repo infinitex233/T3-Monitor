@@ -59,12 +59,15 @@ function readLog(file, factory, readers) {
   return state;
 }
 
-const query = `SELECT t.thread_id tid, t.provider_turn_id id, t.status state, t.started_at start,
+const query = hasLineage => `SELECT t.thread_id tid, t.provider_turn_id id, t.status state, t.started_at start,
  t.completed_at finish, p.driver, coalesce(json_extract(t.payload_json,'$.nativeThreadRef.nativeId'),
  json_extract(p.payload_json,'$.nativeThreadRef.nativeId')) session,
  json_extract(t.payload_json,'$.nativeTurnRef.nativeId') turn,
  json_extract(t.payload_json,'$.turnTokenUsage') usage,
  json_extract(t.payload_json,'$.model') model,
+ ${hasLineage ? `CASE WHEN json_extract(h.payload_json,'$.lineage.relationshipToParent')='subagent'
+   AND coalesce(json_extract(h.payload_json,'$.lineage.sideChat'),0)=0
+   THEN coalesce(json_extract(t.payload_json,'$.tokenUsage'),'{}') END` : 'NULL'} childContext,
  (r.status IS 'rolled_back' OR json_extract(t.payload_json,'$.promptDropped') IS 1
    OR json_extract(t.payload_json,'$.turnTokenUsage.localCommand') IS 1) excluded
  FROM orchestration_v2_projection_provider_turns t
@@ -91,11 +94,33 @@ function oldRecords(dir,key) {
   catch { return {}; }
 }
 
+// ChatView may never open a child. Publish only turn counters and identifiers
+// alongside its requests, so the frontend can still reconcile each turn.
+function childTurns(turns) {
+  const counters = value => {
+    const result={};
+    for (const k of ['inputTokens','cachedInputTokens','outputTokens','reasoningTokens',
+      'cacheCreationTokens','usedTokens','maxTokens']) {
+      if (Number.isSafeInteger(value?.[k]) && value[k]>=0) result[k]=value[k];
+    }
+    return result;
+  };
+  return turns.filter(t=>!t.imported).map(t=>{
+    const usage=JSON.parse(t.usage || '{}');
+    const models=Array.isArray(usage?.models) ? usage.models : [];
+    const model=models.length>1?'—':t.model || models[0];
+    return {id:t.id,startedAt:t.start,completedAt:t.finish,status:t.state,
+      model:typeof model==='string' ? model : undefined,
+      tokenUsage:counters(JSON.parse(t.childContext || '{}')),
+      turnTokenUsage:{...counters(usage),usageStatus:usage?.usageStatus==='complete'?'complete':'partial'}};
+  });
+}
+
 function summarize(turns,records,json,count=turns.find(t=>t.imported)?.legacyTurns) {
   const stepCount=turns.reduce((n,t)=>n+(records[t.id]?.length||(t.imported?0:1)),0)||null;
   const legacyTurns=!stepCount && Number.isSafeInteger(count) && count>0 ? count : undefined;
   return {stepCount,legacyTurns,revision:hash(json).slice(0,18),
-    native:turns.some(t=>records[t.id]?.length>0)};
+    native:turns.some(t=>records[t.id]?.length>0),child:records.$turns?.length ? true : undefined};
 }
 
 export function collector(output = local,store=measurements()) {
@@ -113,7 +138,9 @@ export function collector(output = local,store=measurements()) {
     try {
       // Even an excluded attempt closes the preceding transcript window.
       // Repeated references to the same native turn share its end boundary.
-      const raw=database.prepare(query).all(),nextClaude=new Map();
+      const hasLineage=database.prepare('PRAGMA table_info(orchestration_v2_projection_threads)')
+        .all().some(column=>column.name==='payload_json');
+      const raw=database.prepare(query(hasLineage)).all(),nextClaude=new Map();
       for (let i=raw.length-1;i>=0;i--) {
         const r=raw[i];
         if (r.driver!=='claudeAgent' || !r.session) continue;
@@ -179,7 +206,7 @@ export function collector(output = local,store=measurements()) {
           const {$legacyTurns,...records}=JSON.parse(saved.records);
           const json=JSON.stringify(records);
           const summary=summarize(turns,records,json,$legacyTurns);
-          if (summary.native) atomic(path.join(dir,key+'.json'),json);
+          if (summary.native || summary.child) atomic(path.join(dir,key+'.json'),json);
           index[tid]=summary;
           last.set(key,{signature,summary});
           continue;
@@ -268,12 +295,13 @@ export function collector(output = local,store=measurements()) {
           else index[tid]={stepCount:steps||null,native:false};
           continue;
         }
+        if (turns.some(t=>t.childContext!=null)) details.$turns=childTurns(turns);
         const json=JSON.stringify(details),summary=summarize(turns,details,json,legacyTurns);
         // Keep fallback counts in the private cache and index only. Every
         // property of a published request snapshot must be a request array.
         const cached=summary.legacyTurns ? JSON.stringify({$legacyTurns:summary.legacyTurns}) : json;
         if (saved?.records!==cached || saved.signature!==signature) store.save(key,signature,cached);
-        if (prev?.summary.revision!==summary.revision && (summary.native || prev?.summary.native))
+        if (prev?.summary.revision!==summary.revision && (summary.native || summary.child || prev?.summary.native || prev?.summary.child))
           atomic(path.join(dir,key+'.json'),json);
         index[tid]=summary;
         last.set(key,{signature,summary});

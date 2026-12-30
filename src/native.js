@@ -6,9 +6,10 @@ async function digest(value) {
 }
 
 export function nativeHistory(environmentId, ids, changed) {
-  const cache=new Map();
+  let cache=new Map(),checked=new Set();
   const controller=new AbortController();
-  let index={},base,loading=false,timer,previous='';
+  let index={},base,loading=false,timer,previous='',pending=false;
+  const available=info=>info?.native || info?.child;
   async function get(file, revision=Date.now()) {
     const response=await fetch(new URL(base+file+'.json?revision='+encodeURIComponent(revision),import.meta.url),{
       cache:'no-store',signal:controller.signal,credentials:'same-origin'});
@@ -16,43 +17,55 @@ export function nativeHistory(environmentId, ids, changed) {
     return response.text();
   }
   async function sync() {
-    if (loading || document.hidden || controller.signal.aborted) return;
+    if (document.hidden || controller.signal.aborted) return;
+    if (loading) { pending=true;return; }
     loading=true;
     clearTimeout(timer);
     let delay=4000;
+    const wanted=new Set(ids().filter(Boolean));
+    let dirty=wanted.size!==checked.size || [...wanted].some(id=>!checked.has(id));
     try {
       base ??= '../../monitor/local/'+await digest(environmentId)+'/';
       const text=await get('index');
-      let dirty=false;
       if (text!==previous) {
         const next=JSON.parse(text);
         if (!next || typeof next!=='object') return;
         index=next;
-        for (const [id,item] of cache)
-          if (!index[id]?.native || index[id].revision!==item.rev) cache.delete(id);
-        if (controller.signal.aborted) return;
-        changed(index);
+        dirty=true;
         previous=text;
       }
-      for (const id of new Set(ids().filter(Boolean))) {
+      // Publish the index and the active family's records together. Evicting
+      // by size made large families refetch each other's records indefinitely.
+      const nextCache=new Map();
+      for (const id of wanted) {
+        if (controller.signal.aborted) return;
         const info=index[id];
-        if (!info?.native) { if (cache.delete(id)) dirty=true;continue; }
-        if (cache.get(id)?.rev===info.revision) continue;
+        if (!available(info)) continue;
+        const item=cache.get(id);
+        if (item && item.rev===info.revision) { nextCache.set(id,item);continue; }
         try {
           const records=JSON.parse(await get(await digest(id),info.revision));
           if (!records || typeof records!=='object' || Object.values(records).some(rows=>!Array.isArray(rows))) continue;
-          cache.set(id,{rev:info.revision,records});
-          while (cache.size>12) cache.delete(cache.keys().next().value);
+          nextCache.set(id,{rev:info.revision,records});
           dirty=true;
         } catch { /* Retry just this file on the next normal tick. */ }
       }
-      if (dirty && !controller.signal.aborted) changed(index);
-    } catch { delay=30000; }
+      if (!controller.signal.aborted) cache=nextCache;
+    } catch {
+      for (const id of cache.keys()) if (!wanted.has(id)) cache.delete(id);
+      delay=30000;
+    }
     finally {
       loading=false;
-      if (!controller.signal.aborted) timer=setTimeout(sync,delay);
+      if (!controller.signal.aborted) {
+        checked=wanted;
+        timer=setTimeout(sync,pending?0:delay);
+        if (dirty) changed(index);
+      }
+      pending=false;
     }
   }
   document.addEventListener('visibilitychange',sync,{signal:controller.signal});
-  return {sync,records:id=>cache.get(id)?.records,dispose(){controller.abort();clearTimeout(timer);cache.clear();}};
+  return {sync,checked:id=>checked.has(id),records:id=>cache.get(id)?.records,
+    dispose(){controller.abort();clearTimeout(timer);cache.clear();checked.clear();}};
 }

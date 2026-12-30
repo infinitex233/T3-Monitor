@@ -10,8 +10,8 @@ html = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <style>body{background:#ededed;font:14px system-ui}form{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);width:min(820px,96%);background:white;border-radius:16px}textarea{margin:6px;border:none;resize:none}.footer{display:flex;align-items:center;padding:8px}.right{display:flex;flex:1;justify-content:flex-end;align-items:center;gap:8px}</style>
 <form><div data-chat-composer-surface><textarea placeholder="输入消息"></textarea><div class="footer" data-chat-composer-footer="true"><button data-attach>[attach]</button><div data-t3-monitor-slot></div><div class="right"><div data-chat-composer-footer-controls="true"><button data-model>Test model</button></div></div></div></div></form>
 <script type=module>
-import {attach} from '/monitor/src/host.js';
-import {acceptThread,acceptUsage,telemetryStore} from '/monitor/src/store/telemetryStore.js';
+import {attach,watchThreads} from '/monitor/src/host.js';
+import {acceptThread,acceptUsage,selectConversation,telemetryStore} from '/monitor/src/store/telemetryStore.js';
 import {usageRequest} from '/monitor/src/telemetry.js';
 import {MEASUREMENT_VERSION} from '/monitor/trajectory-metrics.mjs';
 window.hostEscapes=0;
@@ -27,6 +27,35 @@ window.switchThread=(id,usedTokens=12500) => acceptThread({
       turnTokenUsage:{usageStatus:'complete',inputTokens:10000,cachedInputTokens:8100,outputTokens:850,reasoningTokens:250}}]}}
 );
 switchThread('A');
+window.watchFamily=()=>{
+  const callbacks=new Map();
+  const turn=(id,usedTokens)=>({id,model:'auto/gpt-6.3-astra',status:'completed',startedAt:now-usedTokens,
+    tokenUsage:{usedTokens,maxTokens:10000},turnTokenUsage:{usageStatus:'complete',inputTokens:1000,cachedInputTokens:500,outputTokens:100}});
+  const child={id:'B',title:'核对明细',status:'running',lineage:{parentThreadId:'A',relationshipToParent:'subagent'}};
+  const main={id:'A',title:'测试主会话',status:'running'};
+  const agent={id:'task',threadId:'A',childThreadId:'B',title:child.title,status:'running',startedAt:now-5000};
+  const state={list:[main,child],A:{projection:{thread:main,providerTurns:[turn('a',7000)],subagents:[agent]}},
+    B:{projection:{thread:child,providerTurns:[turn('b',5000),turn('c',3000)]}}};
+  const registry={get:key=>state[key],subscribe:(key,fn)=>{callbacks.set(key,fn);return ()=>callbacks.delete(key)}};
+  window.openHistory=()=>{
+    const parent={id:'C',title:'另一会话'};
+    state.C={projection:{thread:parent,providerTurns:[turn('e',8000)]}};
+    state.list=[main,child,parent,{id:'D',title:'历史子代理',lineage:{...child.lineage,parentThreadId:'C'}}];
+    callbacks.get('list')();
+  };
+  window.pick=selectConversation;
+  window.hasHistory=()=>telemetryStore.getState().telemetry.conversations.some(c=>c.cascadeId==='C');
+  window.hasSubscription=id=>callbacks.has(id);
+  window.stepCount=id=>{
+    const c=telemetryStore.getState().telemetry.activeConversation;
+    return c.cascadeId===id && !c.loading ? c.stepCount : null;
+  };
+  const dispose=watchThreads({current:{registry,details:{threadAtom:({threadId})=>threadId},
+    shells:{environmentThreadsAtom:()=> 'list'},environmentId:'test',thread:main,projection:state.A.projection}});
+  window.advanceChild=()=>{state.B.projection.providerTurns.push(turn('d',2000));callbacks.get('B')()};
+  window.stopChild=()=>{agent.status=child.status='completed';state.list=[main,child];callbacks.get('A')()};
+  window.closeFamily=()=>{dispose();return callbacks.size};
+};
 window.showSummary=(count=0,subs=0,modelKey='auto/gpt-6.3-astra')=>{
   const directory=new Map(Array.from({length:count},(_,i)=>['bg'+i,
     {cascadeId:'bg'+i,isRunning:true,runningSubagentCount:i===0?subs:0}]));
@@ -70,6 +99,11 @@ def intercept(route):
         return route.abort()
     if url.path == "/":
         return route.fulfill(body=html,content_type="text/html")
+    if url.path.startswith('/monitor/local/'):
+        if url.path.endswith('/index.json'):
+            return route.fulfill(json={'D':{'child':True,'stepCount':2,'revision':'history'}})
+        return route.fulfill(json={'$turns':[{'id':'v1','status':'completed','startedAt':10},
+                                             {'id':'v2','status':'completed','startedAt':20}]})
     path = (dist / url.path.lstrip("/")).resolve()
     if path.is_relative_to(dist) and path.is_file():
         mime = "text/javascript" if path.suffix in [".mjs",".js"] else mimetypes.guess_type(path)[0]
@@ -202,6 +236,41 @@ with sync_playwright() as p:
     expect(values.nth(3)).to_have_text('$0.078')
     expect(panel.locator('.step-model-name:visible').first).to_have_text('6.3-astra high')
     shot('session-summary')
+    page.evaluate('watchFamily()')
+    shot('family')
+    expect(panel.locator('.live-sub-row:visible')).to_have_count(1)
+    expect(panel.locator('.live-sub-row:visible')).to_contain_text('2步')
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['子1','子1','主'])
+    expect(panel.locator('[data-pill-key="B"]')).to_contain_text('30%')
+    expect(panel.locator('[data-pill-key="main"]')).to_contain_text('70%')
+    family_edges=edges()
+    page.evaluate('advanceChild()')
+    expect(panel.locator('.live-sub-row:visible')).to_contain_text('3步')
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_count(4)
+    page.evaluate('stopChild()')
+    expect(panel.locator('.live-sub-row:visible')).to_have_count(0)
+    assert edges()==family_edges
+    panel.locator('.live-sub-toggle:visible').click()
+    expect(panel.locator('.live-sub-elapsed:visible')).to_have_text('3步')
+    panel.locator('.steps-inline-scope-select:visible .select-trigger').click()
+    shot('family-options')
+    expect(page.locator('.select-option-meta:visible')).to_have_text(['4步','1步','3步'])
+    panel.locator('.steps-inline-scope-select:visible .select-trigger').click()
+    panel.locator('.steps-data-table tbody .agent-badge:visible').first.click()
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_count(3)
+    page.evaluate('openHistory()')
+    page.wait_for_function('hasHistory()')
+    page.evaluate("pick('C')")
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['主','子1','子1'])
+    assert not page.evaluate("hasSubscription('D')")
+    page.evaluate("pick('D')")
+    page.wait_for_function("stepCount('D')===2")
+    page.evaluate("pick('C');pick('D');pick('')")
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['子1','子1','子1','主'])
+    page.wait_for_function("!hasSubscription('D')")
+    assert page.evaluate('closeFamily()')==0
+    page.evaluate("switchThread('B');showSummary()")
+    expect(panel.locator('.steps-inline-scope-select:visible')).to_have_count(0)
     # The table may grow on both sides, but the running label and composer controls
     # must not drag the open panel along when their widths change.
     initial=edges()

@@ -35,6 +35,7 @@ export const OVERVIEW_WIDGET_REGISTRY = Object.freeze({
     create: ({ mode, isVisibleFn, preview, getCtxAgentId }) =>
       LiveActivityWidget({
         interactive: mode !== 'hover',
+        defaultExpandRunningSubs: true,
         isVisibleFn,
         preview,
         getCtxAgentId,

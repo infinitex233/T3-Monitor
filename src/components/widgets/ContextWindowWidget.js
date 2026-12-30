@@ -441,15 +441,15 @@ export const ContextWindowWidget = defineComponent({
           ];
 
           const allAgentPills = agents.map((ag) => {
-            const agPct = ag.context?.usedPct ?? 0;
+            const agPct = ag.contextUsedPct ?? ag.context?.usedPct;
             const agModelDisplay = resolveModelDisplayInfo(ag, data.settings, {
               fallback: t('fmt.unknownModel'),
             }).text;
             const badgeLabel = formatAgentBadgeText(ag);
             return {
               key: ag.agentId,
-              label: `${badgeLabel} ${agPct}%`,
-              title: `${formatAgentLabel(ag)} (${agModelDisplay} · ${t('header.convMetaSteps', { count: ag.stepCount || 0 })})`,
+              label: `${badgeLabel} ${agPct==null ? '—' : Math.round(agPct)+'%'}`,
+              title: `${formatAgentLabel(ag)} (${agModelDisplay} · ${ag.stepCount==null?'—':t('header.convMetaSteps', { count: ag.stepCount })})`,
               isActive: effectiveCtxScope === ag.agentId,
               mode: 'ctx-only',
             };

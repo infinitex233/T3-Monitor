@@ -312,12 +312,17 @@ function publish() {
   const id = selected || activeId;
   const activeConversation = history.get(id) || {...directory.get(id),cascadeId:id,loading:true,recentSteps:[]};
   const current = activeConversation?.cascadeId;
-  const runningConversations = [...directory.values()].filter(c => c.isRunning).map(c => ({
-    ...c,...(c.cascadeId === current && !activeConversation.loading ? activeConversation : null),
-    isCurrentSelected: c.cascadeId === current,
-  }));
+  const runningConversations = [];
+  for (const row of directory.values()) {
+    if (row.parentId && directory.has(row.parentId)) continue;
+    const live=row.cascadeId===current ? activeConversation : row.cascadeId===activeId ? history.get(activeId) : null;
+    const item=live && !live.loading ? {...row,...live} : row;
+    if (item.isRunning) runningConversations.push({...item,isCurrentSelected:row.cascadeId===current});
+  }
   const conversations = directory.size ? [...directory.values()].map(c =>
-    history.has(c.cascadeId) ? {...history.get(c.cascadeId), ...c, stepCount:c.stepCount ?? history.get(c.cascadeId).stepCount} : c)
+    history.has(c.cascadeId) ? {...history.get(c.cascadeId), ...c, stepCount:c.stepCount ?? history.get(c.cascadeId).stepCount,
+      ...(c.cascadeId===current && activeConversation.hasSubagents ? {
+        subagentCount:activeConversation.subagentCount,totalStepCount:activeConversation.totalStepCount} : {})} : c)
     : [...history.values()].reverse().filter(c => c.cascadeId);
   telemetryStore.setState({
     hostRouteConversationId: activeId,

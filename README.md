@@ -4,6 +4,8 @@ T3 Monitor mounts a usage capsule between the attachment and model controls in t
 
 Session Summary always shows Speed, TTFT, Cache and Cost. Speed uses the AGY median of eligible request rates. TTFT averages valid first-token delays. Cache is the share of session input tokens served from cache. Session cost stays unknown if any price is missing. Hover over the value for the priced subtotal and missing count. Hover over the capsule for the latest request metrics.
 
+Live groups direct subagents under their parent and shows each agent's step count. The detail table combines requests in time order. Select an agent badge to filter the rows. Reusing a child thread counts its history once. Each agent keeps its own context window.
+
 ## Windows setup
 
 Use a recent Node.js release with built-in SQLite and Zstandard support. From the repository directory run
