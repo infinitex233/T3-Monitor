@@ -675,6 +675,29 @@
   position: relative;
 }
 
+/* Tab re-entry should show the existing chart on the first frame. */
+.viewport-stage > .cons-view-stage > .view-pane {
+  animation: none;
+}
+
+/* Reserve the chart, controls and table while a new range is loading. */
+.cons-view-stage[aria-busy="true"] :is(
+  .cons-export-menu, .cons-baseline > strong, .cons-seg-bar, .cons-hero-sub,
+  .trend-chart-wrap, .cons-trend-head-right, .cons-models-table-wrap, .cons-models-empty
+) {
+  visibility: hidden;
+}
+
+.cons-view-stage[aria-busy="true"] .cons-baseline {
+  position: relative;
+}
+
+.cons-view-stage[aria-busy="true"] .cons-baseline::before {
+  content: '—';
+  position: absolute;
+  color: var(--text-muted);
+}
+
 /* --- 趋势图和热力图的悬浮详情 --- */
 .trend-tooltip.is-rich-breakdown {
   top: 0;

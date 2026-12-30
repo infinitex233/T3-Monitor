@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregate, conversation, threadDirectory, usageRequest } from '../src/telemetry.js';
 import { estimate } from '../src/pricing.js';
-import { acceptThread, acceptUsage, telemetryStore, selectConversation } from '../src/store/telemetryStore.js';
+import { acceptThread, acceptUsage, telemetryStore, selectConversation, selectConsumptionTimeRange } from '../src/store/telemetryStore.js';
 import { buildCapsuleSlotContext } from '../src/components/widgets/CapsuleBarWidget.js';
 import { buildConsumptionMarkdownReport, buildConsumptionXlsx, buildStepsXlsx } from '../src/core/reportExporter.js';
 import { normalizeWindowMountMode } from '../shared/settings-normalization.mjs';
@@ -133,6 +133,54 @@ test('thread selection follows the host and ignores stale cross-environment usag
   acceptUsage('local',today,{data:{buckets:[]}});
   assert.equal(telemetryStore.getState().telemetry.consumption,undefined);
   assert.equal(telemetryStore.getState().telemetry.activeConversation.totalTokens,0);
+});
+
+test('only a complete usage snapshot survives a pending refresh in the same scope', () => {
+  const read = () => telemetryStore.getState().telemetry;
+  const pending = {isPending:true};
+  const ready = {data:{buckets:[]}};
+  acceptThread(snapshot);
+  const send = (request, result) => acceptUsage('local', request, result);
+  send(today, ready);
+  const cached = read().consumption;
+  assert.ok(cached);
+  send(usageRequest({selectedTimeRange:'today'},now+1000), pending);
+  assert.equal(read().consumption, cached);
+  send(usageRequest({selectedTimeRange:'today'},now+86400000), pending);
+  assert.equal(read().consumption, undefined);
+  send(today, ready);
+  send(today, {error:true});
+  assert.equal(read().usageState, 'error');
+  assert.equal(read().consumption, undefined);
+  send(today, ready);
+  send(today, {data:{buckets:[],accessRequests:[{}]}});
+  assert.equal(read().usageState, 'restricted');
+  assert.equal(read().consumption, undefined);
+  send(today, ready);
+  acceptThread({...snapshot,environmentId:'remote'});
+  acceptUsage('remote',today,pending);
+  assert.equal(read().consumption, undefined);
+  assert.equal(read().usageState, 'loading');
+});
+
+test('refresh handles rolling windows and never reuses a different custom interval', () => {
+  acceptThread(snapshot);
+  const request = (time, result) => {
+    acceptUsage('local',usageRequest(telemetryStore.getState(),time),result);
+    return telemetryStore.getState().telemetry.consumption;
+  };
+  const ready = {data:{buckets:[]}}, pending = {isPending:true};
+  selectConsumptionTimeRange('24h');
+  const rolling = request(now, ready);
+  assert.ok(rolling);
+  assert.equal(request(now+60000,pending), rolling);
+  assert.equal(request(now+86400000,pending), undefined);
+  selectConsumptionTimeRange('custom',{customStartMs:now-3600000,customEndMs:now});
+  const custom = request(now,ready);
+  assert.equal(request(now,pending), custom);
+  selectConsumptionTimeRange('custom',{customStartMs:now-7200000,customEndMs:now});
+  assert.equal(request(now,pending), undefined);
+  selectConsumptionTimeRange('today');
 });
 
 test('entirely unpriced usage stays unknown in exports',()=>{

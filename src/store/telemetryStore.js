@@ -304,6 +304,7 @@ export const telemetryStore = createReactiveStore({
 });
 const history = new Map();
 let env, activeId = '', usage = {}, directory = new Map();
+let readyUsageRequest = null;
 export const extractHostRouteCascadeId = () => activeId;
 
 function publish() {
@@ -338,6 +339,7 @@ export function acceptThread(snapshot) {
       history.clear();
       directory = snapshot.directory || new Map();
       usage = {};
+      readyUsageRequest = null;
     }
     // Cached views are snapshots. Only the active projection is live.
     for (const c of history.values()) {
@@ -362,6 +364,15 @@ export function acceptThread(snapshot) {
   publish();
 }
 
+function canReuseUsage(previous, next) {
+  if (!previous || previous.input.timeZone !== next.input.timeZone) return false;
+  const { key, startMs, endMs } = next.range;
+  if (!matchesConsumptionRange(previous.range, key, startMs, endMs)) return false;
+  // A rolling window advances on every query. Calendar presets expire at midnight.
+  if (key === '24h') return previous.range.endMs > startMs && previous.range.startMs < endMs;
+  return previous.input.sinceDay === next.input.sinceDay && previous.input.untilDay === next.input.untilDay;
+}
+
 export function acceptUsage(environmentId, request, result) {
   const s = telemetryStore.getState();
   if (environmentId !== env || !matchesConsumptionRange(request.range, s.selectedTimeRange,
@@ -369,7 +380,11 @@ export function acceptUsage(environmentId, request, result) {
   const summary = result.data;
   const status = result.error ? 'error' : !summary ? 'loading' :
     summary.accessRequests?.length ? 'restricted' : 'ready';
-  usage = { ...(summary ? aggregate(summary, request) : {}), usageState: status };
+  // Re-entering the tab re-subscribes to T3. Keep the last complete render
+  // until that query resolves, including during periodic background refreshes.
+  if (status === 'loading' && result.isPending && canReuseUsage(readyUsageRequest, request)) return;
+  readyUsageRequest = status === 'ready' ? request : null;
+  usage = { ...(readyUsageRequest ? aggregate(summary, request) : {}), usageState: status };
   telemetryStore.setState({syncState: result.error ? 'error' : result.isPending ? 'syncing' : 'idle'});
   publish();
 }

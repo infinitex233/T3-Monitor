@@ -51,12 +51,15 @@ window.showBreakdown=(input,localInput)=>{
     requests:{t:localInput===10000?[record(10000)]:[record(10000),record(localInput)]},
     projection:{thread:{id},providerTurns:[{id:'t',model:'Test model',status:'running',startedAt:now-12000}]}});
 };
-telemetryStore.subscribe(s=>s.selectedTimeRange,()=>{
-  const req=usageRequest(telemetryStore.getState(),+new Date(2026,11,30,18,37,21,234));
+const requestUsage=()=>usageRequest(telemetryStore.getState(),+new Date(2026,11,30,18,37,21,234));
+window.pendingUsage=()=>acceptUsage('test',requestUsage(),{isPending:true});
+window.showUsage=(costUsd=0.42)=>{
+  const req=requestUsage();
   const date=new Date(req.range.key==='24h' ? req.range.startMs+17*3600000 : req.range.endMs);
   if (req.range.key!=='24h') date.setMinutes(0,0,0);
-  acceptUsage('test',req,{data:{buckets:[{day:req.input.untilDay,hourStart:date.toISOString(),provider:'test',model:'Test model',records:4,costUsd:0.42,totals:{uncachedInputTokens:7000,cachedInputTokens:3000,outputTokens:1000}}]}});
-});
+  acceptUsage('test',req,{data:{buckets:[{day:req.input.untilDay,hourStart:date.toISOString(),provider:'test',model:'Test model',records:4,costUsd,totals:{uncachedInputTokens:7000,cachedInputTokens:3000,outputTokens:1000}}]}});
+};
+telemetryStore.subscribe(s=>s.selectedTimeRange,()=>showUsage(),{immediate:false});
 </script></html>"""
 
 def intercept(route):
@@ -264,11 +267,36 @@ with sync_playwright() as p:
     page.get_by_text('曲线',exact=True).first.click()
     page.get_by_text('点阵',exact=True).first.click()
     page.get_by_text('列表',exact=True).first.click()
-    page.get_by_text("用量统计",exact=True).first.click()
+    usage_tab=page.get_by_text("用量统计",exact=True).first
+    usage_tab.click()
+    page.evaluate('pendingUsage()')
+    loading=panel.get_by_text('正在读取 T3 用量…',exact=True)
+    expect(loading).to_be_visible()
+    cost=panel.locator('.cons-hero-cost')
+    expect(cost).to_be_hidden()
+    expect(panel.locator('.cons-export-menu')).to_be_hidden()
+    cold=panel.bounding_box()
+    filters=panel.locator('.cons-overview-controls .segmented')
+    filter_box=filters.bounding_box()
+    page.evaluate('showUsage()')
     shot("usage")
+    assert panel.bounding_box()==cold and filters.bounding_box()==filter_box
     assert '$0.42' in panel.inner_text()
     peak=panel.locator('.trend-peak-pill:visible')
     expect(peak).to_contain_text('18:00')
+    # The host can report pending a frame after the tab became visible.
+    for origin,updated in [('实时监控',0.43),('偏好设置',0.44)]:
+        previous=cost.inner_text()
+        page.get_by_text(origin,exact=True).first.click()
+        usage_tab.click()
+        expect(panel.locator('.cons-view-stage .view-pane')).to_have_css('animation-name','none')
+        page.evaluate('pendingUsage()')
+        assert edges()==[cold['x'],cold['x']+cold['width'],cold['y']+cold['height']]
+        assert panel.bounding_box()==cold and cost.is_visible() and cost.inner_text()==previous
+        assert peak.is_visible() and not loading.is_visible()
+        page.evaluate('value=>showUsage(value)',updated)
+        expect(cost).to_have_text(f'${updated}')
+        assert panel.bounding_box()==cold
     page.get_by_text('24小时',exact=True).first.click()
     expect(peak).to_contain_text('11:37')
     expect(peak).to_contain_text('11.0k')

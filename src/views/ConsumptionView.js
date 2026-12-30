@@ -374,10 +374,12 @@ export const ConsumptionView = defineComponent({
       ]),
     ]);
 
+    const pendingEl = h('span', { className: 'text-muted', role: 'status', hidden: true });
     const overviewPanel = h('section', { className: 'panel' }, [
       h('div', { className: 'panel-header cons-overview-head' }, [
         h('span', { className: 'panel-title cons-overview-title' }, [
           dateSpanBadge,
+          pendingEl,
         ]),
         h('div', { className: 'cons-overview-controls' }, [
           timeFilterSwitch.el,
@@ -575,9 +577,8 @@ export const ConsumptionView = defineComponent({
     const clearTrendHover = () => trendChart.clearHover?.();
     scrollInner.addEventListener('scroll', clearTrendHover, { passive: true });
 
-    const pendingEl = h('div', { className: 'text-muted', hidden: true });
     const rootEl = h('div', { className: 'cons-view-stage' }, [
-      pendingEl, viewScrollbar.el,
+      viewScrollbar.el,
     ]);
 
     let latestSlice = null;
@@ -612,18 +613,22 @@ export const ConsumptionView = defineComponent({
         endPicker.setValue(draftEndMs);
       }
 
-      // 极少数缓存未命中时（如自定义新区间或进页瞬间抢点），跳过用旧趋势/模型跑无效半更新重绘，待几毫秒后单帧原子绘制
+      // 数据尚未返回时保留卡片布局，避免浮层先缩至筛选栏高度再展开。
       const rangeMatches = matchesConsumptionRange(
         rangeInfo, slice.range, slice.customStartMs, slice.customEndMs
       );
-      const failed=slice.usageState==='error' || slice.usageState==='restricted';
-      const pending=failed || slice.compact || !rangeMatches;
-      patchAttr(pendingEl,'hidden',!pending);
-      for (const el of [dateSpanBadge,unifiedMatrixEl,overviewSegBar.el,heroTokenSplitSub,trendPanel,modelsPanel])
-        patchAttr(el,'hidden',pending);
+      const failed = slice.usageState === 'error' || slice.usageState === 'restricted';
+      const pending = failed || slice.compact || !rangeMatches;
+      patchAttr(pendingEl, 'hidden', !pending);
+      patchAttr(dateSpanBadge, 'hidden', pending);
+      patchAttr(rootEl, 'aria-busy', pending && !failed ? 'true' : null);
+      for (const el of [unifiedMatrixEl, overviewSegBar.el, heroTokenSplitSub, trendPanel, modelsPanel])
+        patchAttr(el, 'hidden', failed);
       if (pending) {
-        patchText(pendingEl,t(failed?'usage.'+slice.usageState:'usage.loading'));
-        consExportMenu.refs.setHidden(true);
+        patchText(pendingEl, t(failed ? 'usage.' + slice.usageState : 'usage.loading'));
+        clearTrendHover();
+        consExportMenu.refs.close();
+        consExportMenu.refs.setHidden(failed);
         return;
       }
 
