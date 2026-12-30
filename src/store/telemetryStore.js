@@ -21,9 +21,7 @@ import {
   normalizePluginUpdateMode,
   normalizePopoverWidth,
   normalizePopoverWidthMode,
-  normalizeStepTableColumns,
   normalizeStepTokenComboFormat,
-  normalizeTopbarCapsuleSlots,
   DEFAULT_WINDOW_MOUNT_MODE,
   normalizeWindowMountMode,
   parseStepTokenComboSegments,
@@ -46,7 +44,6 @@ export const normalizeClientStepTokenComboFormat = normalizeStepTokenComboFormat
 export const normalizeClientPopoverWidthMode = normalizePopoverWidthMode;
 export const normalizeClientPopoverWidth = normalizePopoverWidth;
 export const normalizeClientModelDisplayMode = normalizeModelDisplayMode;
-export const normalizeClientTopbarSlots = normalizeTopbarCapsuleSlots;
 export const normalizeClientContextAgentMode = normalizeContextAgentMode;
 export const normalizeClientCliStatusLineSlots = normalizeCliStatusLineSlots;
 
@@ -77,7 +74,6 @@ export function resolveOverlayCtxInspectorAgentId(telemetry, ctxInspectorAgentId
 }
 export const normalizeClientHoverModules = normalizeHoverModules;
 export const normalizeClientOverviewModules = normalizeOverviewModules;
-export const normalizeClientStepColumns = normalizeStepTableColumns;
 export const normalizeClientUpdateMode = normalizePluginUpdateMode;
 export const normalizeClientOrchestratorIdMode = normalizeOrchestratorIdMode;
 export const normalizeClientWindowMountMode = normalizeWindowMountMode;
@@ -297,8 +293,6 @@ function normalize(raw = {}) {
     showUpstreamModel: raw?.modelDisplayMode === 'upstream',
     windowMountMode: 'composer', enableWindowOverlay: true, pluginUpdateMode: 'off',
     showTopbarMultiSession: true,
-    stepTableColumns: normalizeStepTableColumns(raw?.stepTableColumns),
-    topbarCapsuleSlots: normalizeTopbarCapsuleSlots(raw?.topbarCapsuleSlots ?? ['tps','ttft','cache_hit','context']),
   };
 }
 let settings = normalize();

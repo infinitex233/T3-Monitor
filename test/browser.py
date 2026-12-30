@@ -78,7 +78,8 @@ with sync_playwright() as p:
     page.on('console',lambda e: print(e.text) if e.type=='error' else None)
     page.route("**/*",intercept)
     page.add_init_script("""localStorage.setItem('t3-monitor.preferences.v1',
-        JSON.stringify({overviewMetrics:['context_usage','session_tokens']}))""")
+        JSON.stringify({overviewMetrics:['context_usage','session_tokens'],
+          topbarCapsuleSlots:['cost'],stepTableColumns:['step','duration']}))""")
     page.goto("http://localhost/")
     cap=page.locator(".wm-capsule-btn")
     panel=page.locator(".wm-popover-panel")
@@ -106,6 +107,12 @@ with sync_playwright() as p:
         page.screenshot(path=str(dist.parent / ".work" / (name+".png")))
         print(name,panel.inner_text()[:320])
     shot("overview")
+    def check_fixed_metrics():
+        assert slots.evaluate_all("els=>els.map(el=>el.dataset.metric)") == ['tps','ttft','cache_hit','context']
+        headers=panel.locator('.steps-data-table:visible thead th[data-col]')
+        expect(headers).to_have_count(6)
+        assert headers.evaluate_all("els=>els.map(el=>el.dataset.col)") == ['time','model','tps','ttft','cache','cost']
+    check_fixed_metrics()
     assert '25%' in panel.inner_text() and '81%' in panel.inner_text()
     assert 'Test model' in panel.inner_text()
     summary=panel.locator('.session-summary-panel')
@@ -158,24 +165,19 @@ with sync_playwright() as p:
     page.get_by_text("偏好设置",exact=True).first.click()
     shot("settings")
     assert '显示方式' not in panel.inner_text()
-    assert '概览指标' not in panel.inner_text()
-    expect(panel.locator('.tm-choices details')).to_have_count(2)
-    choices=panel.locator('.tm-choices details').first
-    choices.locator('summary').click()
-    cache=choices.locator('input[value="cache_hit"]')
-    cache.uncheck()
-    page.wait_for_timeout(250)
-    assert slots.count()==3
-    assert 'overviewMetrics' not in page.evaluate("JSON.parse(localStorage.getItem('t3-monitor.preferences.v1'))")
-    cache.check()
-    page.wait_for_timeout(250)
-    assert slots.count()==4
+    assert all(label not in panel.inner_text() for label in ['概览指标','底栏指标','明细列'])
+    expect(panel.locator('.settings-tab-stack > .panel')).to_have_count(2)
+    expect(panel.locator('.settings-tab-stack details, .tm-choices')).to_have_count(0)
     page.get_by_text('English',exact=True).first.click()
     page.wait_for_timeout(300)
     assert 'Chat composer' not in panel.inner_text() and 'Settings' in panel.inner_text()
-    assert 'Overview metrics' not in panel.inner_text()
+    assert all(label not in panel.inner_text() for label in ['Overview metrics','Footer metrics','Detail columns'])
+    saved=page.evaluate("JSON.parse(localStorage.getItem('t3-monitor.preferences.v1'))")
+    assert saved['language']=='en-US'
+    assert not {'overviewMetrics','topbarCapsuleSlots','stepTableColumns'}.intersection(saved)
     page.get_by_text('Live',exact=True).first.click()
     expect(summary_labels).to_have_text(['Speed','TTFT','Cache','Cost'])
+    check_fixed_metrics()
     page.get_by_text('Settings',exact=True).first.click()
     page.get_by_text('简体中文',exact=True).first.click()
     page.get_by_text("实时监控",exact=True).first.click()

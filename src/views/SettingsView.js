@@ -1,6 +1,6 @@
 /**
  * @fileoverview View 3: Streamlined Preferences (single-page layout).
- * Consolidates essential appearance, display, mount, and maintenance controls
+ * Consolidates essential appearance, display, and maintenance controls
  * without account/quota management clutter.
  */
 
@@ -11,10 +11,8 @@ import {
   normalizeClientThemeAccent,
   normalizeClientUiTheme,
 } from '../core/appearance.js';
-import { TOPBAR_SLOT_KEYS, MAX_TOPBAR_SLOTS, STEP_TABLE_COLUMN_KEYS }
-  from '../../shared/settings-normalization.mjs';
 import { h, patchAttr, patchClasses, patchText } from '../core/domPatch.js';
-import { createBrandIcon, createSvgIcon, patchSvgIcon } from '../icons/SvgIcon.js';
+import { createBrandIcon, createSvgIcon } from '../icons/SvgIcon.js';
 import { i18nStore, normalizeI18nLanguage, setI18nLanguage, t } from '../i18n/index.js';
 import {
   normalizeClientModelDisplayMode,
@@ -61,7 +59,7 @@ function getStepModelDisplayOptions() {
 
 export const SettingsView = defineComponent({
   name: 'SettingsView',
-  setup({ onCleanup, props }) {
+  setup({ onCleanup }) {
     let viewScrollbar = null;
     const refreshScroll = () => {
       if (viewScrollbar) {
@@ -82,7 +80,6 @@ export const SettingsView = defineComponent({
     let resetConfirmTimer = null;
     let resetConfirmArmed = false;
     let isResetting = false;
-    const NO_TARGETS_DIAG_DELAY_MS = 12_000;
 
     const displayStatusText = h('span', {
       className: 'text-muted',
@@ -318,46 +315,14 @@ export const SettingsView = defineComponent({
       ]),
     ]);
 
-    const groups = [
-      ['topbarCapsuleSlots', TOPBAR_SLOT_KEYS, 1, MAX_TOPBAR_SLOTS],
-      ['stepTableColumns', STEP_TABLE_COLUMN_KEYS.filter(k => k !== 'tokens_custom'), 2, STEP_TABLE_COLUMN_KEYS.length],
-    ].map(([key, keys, min, max]) => {
-      const title = h('summary', { className: 'form-label', style: 'cursor:pointer' });
-      const items = keys.map(value => {
-        const metric = { context:'context_usage', cost:'step_cost' }[value] || value;
-        const label = key === 'stepTableColumns' ? 'stepCol.' + value + '.th' : 'ovMetric.' + metric;
-        const name = h('span');
-        const input = h('input', { type:'checkbox', value, onChange: () => {
-          const slots = latestSettings[key];
-          const next = input.checked ? [...slots, value] : slots.filter(v => v !== value);
-          void persistQuickPatch({ [key]:next });
-        } });
-        return { name, input, label, el:h('label', {}, [input, name]) };
-      });
-      const el = h('details', { onToggle:refreshScroll }, [
-        title, h('div', { className:'tm-metric-choices' }, items.map(i => i.el)),
-      ]);
-      function sync(settings) {
-        const slots = settings[key];
-        patchText(title, t('settings.' + key) + ' · ' + slots.length + '/' + Math.min(max,keys.length));
-        for (const { input, name, label } of items) {
-          patchText(name, t(label));
-          input.checked = slots.includes(input.value);
-          input.disabled = input.checked ? slots.length <= min : slots.length >= max;
-        }
-      }
-      return { el, sync };
-    });
     const generalPane = h('div', { className: 'settings-tab-stack' }, [
       appearancePanel,
-      h('section', { className:'panel tm-choices' }, groups.map(g => g.el)),
       maintPanel,
     ]);
 
     function renderGeneralSettings(settings) {
       if (!settings) return;
       latestSettings = settings;
-      groups.forEach(g => g.sync(settings));
       draftLanguage = normalizeI18nLanguage(settings.language);
       draftUiTheme = normalizeClientModernUi(settings.modernUi)
         ? normalizeClientUiTheme(settings.uiTheme)
@@ -388,7 +353,6 @@ export const SettingsView = defineComponent({
     }
 
     function refreshGeneralLabels() {
-      if (latestSettings) groups.forEach(g => g.sync(latestSettings));
       patchText(appearanceTitleEl, t('settings.simple.appearanceTitle'));
       patchText(langLabelEl, t('settings.gen.language'));
       patchText(uiThemeLabelEl, t('settings.gen.uiTheme'));

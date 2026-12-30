@@ -24,8 +24,6 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'usage.loading': '正在读取 T3 用量…',
   'usage.error': '读取失败，请刷新重试',
   'usage.restricted': '部分数据需在 T3 Usage 中授权',
-  'settings.topbarCapsuleSlots': '底栏指标',
-  'settings.stepTableColumns': '明细列',
   'steps.wholeTurn': '整轮汇总，缺少匹配的逐请求记录',
   'steps.request': '单次请求',
   'settings.composer': '聊天输入框',

@@ -1,6 +1,6 @@
 # T3 Monitor
 
-T3 Monitor mounts a usage capsule between the attachment and model controls in the T3 Code composer. Click it to inspect requests, context, running threads, usage by provider and model, or settings. Narrow windows hide metrics as space runs out. Select the footer metrics and detail columns in Settings.
+T3 Monitor mounts a usage capsule between the attachment and model controls in the T3 Code composer. Click it to inspect requests, context, running threads, usage by provider and model, or settings. The capsule shows speed, TTFT, cache hit rate and context usage. Narrow windows hide metrics as space runs out. The detail table shows time, model, speed, TTFT, cache hit rate and cost.
 
 Session Summary always shows Speed, TTFT, Cache and Cost. Speed uses the AGY median of eligible request rates. TTFT averages valid first-token delays. Cache is the share of session input tokens served from cache. Session cost stays unknown if any price is missing. Hover over the value for the priced subtotal and missing count. Hover over the capsule for the latest request metrics.
 

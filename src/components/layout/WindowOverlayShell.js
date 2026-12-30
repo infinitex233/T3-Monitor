@@ -46,7 +46,6 @@ import {
   normalizeClientHoverModules,
   normalizeClientPopoverWidth,
   normalizeClientPopoverWidthMode,
-  normalizeClientTopbarSlots,
   normalizeClientUpdateMode,
   normalizeClientWindowMountMode,
 
@@ -134,11 +133,7 @@ export function measureNaturalStepTableWidth(tableEl, pane = null, popoverEl = n
     }
   }
 }
-const FLOATING_SUMMARY_SLOTS = Object.freeze(['tps', 'context']);
-
-function resolveEffectiveTopbarSlots(rawSlots) {
-  return normalizeClientTopbarSlots(rawSlots);
-}
+const COMPOSER_SLOTS = Object.freeze(['tps', 'ttft', 'cache_hit', 'context']);
 
 function resolveEffectiveHoverModules(rawModules) {
   return normalizeClientHoverModules(rawModules);
@@ -404,8 +399,7 @@ export function mountWindowOverlay(slot, stylesCss) {
     h('span', { className: 'wm-sep', 'data-sep-for-rank': '', hidden: true }),
     h('span', { className: 'wm-sep', 'data-sep-for-rank': '', hidden: true }),
   ];
-  let lastSlotCount = 3;
-  let lastShowMulti = true;
+  let lastShowMulti;
   let lastShowUpdate = false;
   let isTopbarUpdating = false;
 
@@ -1497,12 +1491,8 @@ export function mountWindowOverlay(slot, stylesCss) {
       setMultiOpen(false);
     }
 
-    const slotKeys = resolveEffectiveTopbarSlots(telemetry?.settings?.topbarCapsuleSlots);
-    const layoutInputsChanged =
-      showMulti !== lastShowMulti || slotKeys.length !== lastSlotCount;
-    if (layoutInputsChanged) {
+    if (showMulti !== lastShowMulti) {
       lastShowMulti = showMulti;
-      lastSlotCount = slotKeys.length;
       updateResponsiveLayout();
     }
 
@@ -1517,7 +1507,7 @@ export function mountWindowOverlay(slot, stylesCss) {
       patchText(multiRunningMetaEl, t('multi.loading'));
       multiRunningWidget.refs.update({ items: [] });
 
-      applyCapsuleSlots(slotKeys, { hasTelemetry: false });
+      applyCapsuleSlots(COMPOSER_SLOTS, { hasTelemetry: false });
       return;
     }
 
@@ -1577,7 +1567,7 @@ export function mountWindowOverlay(slot, stylesCss) {
     );
 
     patchClasses(capsuleBtn, { 'is-running': slotCtx.isRunning });
-    applyCapsuleSlots(slotKeys, slotCtx);
+    applyCapsuleSlots(COMPOSER_SLOTS, slotCtx);
 
     const updateMode = normalizeClientUpdateMode(
       telemetry.settings?.pluginUpdateMode,

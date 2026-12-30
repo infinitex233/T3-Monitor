@@ -24,8 +24,6 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'usage.loading': 'Reading T3 usage…',
   'usage.error': 'Unable to load usage. Refresh to retry.',
   'usage.restricted': 'Some sources need permission in T3 Usage',
-  'settings.topbarCapsuleSlots': 'Footer metrics',
-  'settings.stepTableColumns': 'Detail columns',
   'steps.wholeTurn': 'Turn total without matching request records',
   'steps.request': 'Single request',
   'settings.composer': 'Chat composer',

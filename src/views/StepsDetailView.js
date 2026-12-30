@@ -32,7 +32,6 @@ import { getEffectiveLocale, i18nStore, t } from '../i18n/index.js';
 import {
   formatAgentLabel,
   getDefaultCtxInspectorAgentId,
-  normalizeClientStepColumns,
   normalizeClientStepTokenComboFormat,
   resolveScopedConversation,
   telemetryStore,
@@ -42,7 +41,7 @@ import { CustomScrollbar } from '../components/ui/CustomScrollbar.js';
 import { CustomSelect } from '../components/ui/CustomSelect.js';
 import { StepTrendChart } from '../components/charts/StepTrendChart.js';
 import { StepTableWidget } from '../components/widgets/StepTableWidget.js';
-import { sortStepsByColumn } from '../registries/stepColumnRegistry.js';
+import { DEFAULT_STEP_COLUMN_KEYS, sortStepsByColumn } from '../registries/stepColumnRegistry.js';
 
 function getStepModelGroupKey(step) {
   if (!step || typeof step !== 'object') return t('fmt.unknownModel');
@@ -257,17 +256,6 @@ export function mergeSelectedAgentUnits(units) {
     .sort((a, b) => b.totalTokens - a.totalTokens || b.calls - a.calls);
 
   return { steps: combinedSteps, models: mergedModels };
-}
-
-const LEGACY_FIVE_COL_SIG = 'step,model,tps,ttft,cost';
-const LEGACY_SIX_STEP_COL_SIG = 'step,model,tps,ttft,cache,cost';
-function resolveStepDisplayColumns(rawCols, isEmbedded) {
-  const cols = normalizeClientStepColumns(rawCols);
-  const sig = cols.join(',');
-  if (isEmbedded && (sig === LEGACY_FIVE_COL_SIG || sig === LEGACY_SIX_STEP_COL_SIG)) {
-    return ['time', 'model', 'tps', 'ttft', 'cache', 'cost'];
-  }
-  return cols;
 }
 
 export const StepsDetailView = defineComponent({
@@ -562,8 +550,7 @@ export const StepsDetailView = defineComponent({
         xlsx: { label: t('steps.exportXlsx'), title: t('steps.exportXlsxTip') },
         md: { label: t('steps.exportMd'), title: t('steps.exportMdTip') },
       });
-      const colKeys = resolveStepDisplayColumns(latestSlice?.stepTableColumns, isEmbedded);
-      syncTableHeaderColumns(colKeys);
+      syncTableHeaderColumns(DEFAULT_STEP_COLUMN_KEYS);
       patchText(stepsTitleTextEl, t('steps.detailTitle'));
       patchAttr(viewModeSwitchEl, 'aria-label', t('steps.modeSwitchAria'));
       for (const item of viewModeBtns) {
@@ -813,8 +800,7 @@ export const StepsDetailView = defineComponent({
         return;
       }
       const shouldAnimateNewRows = Boolean(allowNewRowFade && slice.experimentalModernUi);
-      const colKeys = resolveStepDisplayColumns(slice.stepTableColumns, isEmbedded);
-      renderStepTable(tableSteps, slice.cascadeId, colKeys, locale, {
+      renderStepTable(tableSteps, slice.cascadeId, DEFAULT_STEP_COLUMN_KEYS, locale, {
         effectiveScopes,
         hasSubagents,
         isMergedMultiAgents,
@@ -853,7 +839,6 @@ export const StepsDetailView = defineComponent({
         stepTokenComboFormat: normalizeClientStepTokenComboFormat(
           st.telemetry?.settings?.stepTokenComboFormat
         ),
-        stepTableColumns: st.telemetry?.settings?.stepTableColumns,
         experimentalModernUi: resolveSettingsModernUi(st.telemetry?.settings),
       }),
       (slice) => {
