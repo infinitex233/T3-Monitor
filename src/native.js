@@ -28,17 +28,23 @@ export function nativeHistory(environmentId, ids, changed) {
         const next=JSON.parse(text);
         if (!next || typeof next!=='object') return;
         index=next;
+        for (const [id,item] of cache)
+          if (!index[id]?.native || index[id].revision!==item.rev) cache.delete(id);
+        if (controller.signal.aborted) return;
+        changed(index);
         previous=text;
-        dirty=true;
       }
       for (const id of new Set(ids().filter(Boolean))) {
         const info=index[id];
         if (!info?.native) { if (cache.delete(id)) dirty=true;continue; }
         if (cache.get(id)?.rev===info.revision) continue;
-        const records=JSON.parse(await get(await digest(id),info.revision));
-        cache.set(id,{rev:info.revision,records});
-        while (cache.size>12) cache.delete(cache.keys().next().value);
-        dirty=true;
+        try {
+          const records=JSON.parse(await get(await digest(id),info.revision));
+          if (!records || typeof records!=='object' || Object.values(records).some(rows=>!Array.isArray(rows))) continue;
+          cache.set(id,{rev:info.revision,records});
+          while (cache.size>12) cache.delete(cache.keys().next().value);
+          dirty=true;
+        } catch { /* Retry just this file on the next normal tick. */ }
       }
       if (dirty && !controller.signal.aborted) changed(index);
     } catch { delay=30000; }
@@ -48,5 +54,5 @@ export function nativeHistory(environmentId, ids, changed) {
     }
   }
   document.addEventListener('visibilitychange',sync,{signal:controller.signal});
-  return {sync,records:id=>cache.get(id)?.records,dispose(){controller.abort();clearTimeout(timer);}};
+  return {sync,records:id=>cache.get(id)?.records,dispose(){controller.abort();clearTimeout(timer);cache.clear();}};
 }

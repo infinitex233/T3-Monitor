@@ -26,12 +26,19 @@ export function codexReader() {
   const turns = new Map(), seen = new Set();
   const prompt=promptHistory();
   function read(line) {
-    if (!/token_usage_record|task_started|item_completed|task_complete|turn_aborted|session_meta|world_state|response_item|compacted/.test(line.slice(0,180))) return;
+    if (!/token_usage_record|task_started|item_completed|task_complete|turn_aborted|thread_rolled_back|session_meta|world_state|response_item|compacted/.test(line.slice(0,180))) return;
     let event;
     try { event = JSON.parse(line); } catch { return; }
     const {payload:p} = event;
     const at = Date.parse(event.timestamp);
     if (p) prompt.observe(event.type,p);
+    if (event.type==='event_msg' && p?.type==='thread_rolled_back') {
+      const n=p.num_turns;
+      if (Number.isSafeInteger(n) && n>0) {
+        for (const id of [...turns.keys()].slice(-n)) turns.delete(id);
+      } else turns.clear();
+      return;
+    }
     if (!p?.turn_id || !Number.isFinite(at)) return;
     if (p.type === 'task_started') {
       turns.set(p.turn_id,{rows:[],first:0,boundary:at,previousEnd:at});
@@ -43,7 +50,10 @@ export function codexReader() {
       // A tool-only request has no observable decode start.
       if (['Reasoning','AgentMessage'].includes(p.item?.type)) {
         const t = p.started_at_ms;
-        if (t >= turn.boundary && t < p.completed_at_ms && !turn.first) turn.first = t;
+        if (t >= turn.boundary && t < p.completed_at_ms && !turn.first) {
+          turn.first=t;
+          turn.visible=p.item.type==='AgentMessage';
+        }
       } else if (p.item?.type !== 'UserMessage' && p.completed_at_ms >= turn.boundary) {
         turn.boundary = p.completed_at_ms;
         turn.first = 0;
@@ -58,7 +68,7 @@ export function codexReader() {
       // A file edit can finish before the corresponding usage record arrives.
       // Tool completion bounds the fallback timer, never the actual API start.
       turn.rows.push({source:'codex',modelKey:p.model,createdAtMs:turn.boundary,first:turn.first,end:at,
-        earliest:turn.previousEnd,
+        earliest:turn.previousEnd,visible:turn.visible,
         contextBreakdown:prompt.snapshot(input),
         inputTokens:input-cache,cacheReadTokens:cache,cacheCreationTokens:u.cache_write_input_tokens,
         outputTokens:out,thinkingTokens:u.reasoning_output_tokens || 0});
@@ -70,27 +80,51 @@ export function codexReader() {
       turn.ttft = p.time_to_first_token_ms/1000;
     }
   }
-  function requests(id,session,match,previous=[]) {
+  // Resolve the entire session together. A single observation must never be
+  // assigned to two nearby responses with the same token counters.
+  function matchSession(session,match) {
+    const results=new Map(),owners=new Map();
+    for (const turn of turns.values()) for (const row of turn.rows) {
+      const candidate=match?.(session,row);
+      if (!candidate) continue;
+      results.set(row,candidate);
+      for (const key of candidate.ids ?? (candidate.id==null ? [] : [candidate.id])) {
+        const other=owners.get(key);
+        if (other) {
+          results.set(other,{ambiguous:true});
+          results.set(row,{ambiguous:true});
+        }
+        owners.set(key,row);
+      }
+    }
+    return results;
+  }
+  function requests(id,session,match,previous=[],matches=matchSession(session,match)) {
     const turn = turns.get(id);
     if (!turn) return [];
     const rows = turn.rows.map((row,i) => {
-      const {first,end,earliest,...r}=row;
-      const timing=match?.(session,row) ?? previousTiming(previous[i],row);
+      const {first,end,earliest,visible,...r}=row;
+      const found=matches.get(row);
+      const timing=found?.ambiguous ? null : found ?? previousTiming(previous[i],row);
       const duration = timing ? timing.ms/1000 : (end-r.createdAtMs)/1000;
       const native = timing?.ttft>0 ? timing.ttft/1000 :
-        !timing && i===0 && turn.ttft<=duration ? turn.ttft : null;
+        !found && !timing && i===0 && turn.ttft<=duration ? turn.ttft : null;
       const observed = first && first >= r.createdAtMs && first < end ? (first-r.createdAtMs)/1000 : null;
       // Hidden reasoning can begin before the first visible content. Use this
       // earlier onset for speed only. Never count hidden reasoning as visible text.
       const think=timing?.think>0 ? timing.think/1000 : null;
-      const offset=timing ? Math.min(native??Infinity,think??Infinity) : native??observed;
-      const decodeTokens=timing?.source==='otel' && !think && r.thinkingTokens>0
-        ? Math.max(0,r.outputTokens-r.thinkingTokens) : r.outputTokens;
+      const reasoning=timing ? think : (visible ? null : observed);
+      let offset=native ?? (timing ? null : observed);
+      if (reasoning!=null && (offset==null || reasoning<offset)) offset=reasoning;
+      if (found?.ambiguous) offset=null;
+      const visibleOnly=timing ? !think : observed!=null && visible;
+      const decodeTokens=timing?.decodeTokens ?? (visibleOnly && r.thinkingTokens>0
+        ? Math.max(0,r.outputTokens-r.thinkingTokens) : r.outputTokens);
       const measurement = duration >= MIN_SPEED_DURATION_SECONDS && decodeTokens>0
         ? measureDecodeSpeed(duration,offset,decodeTokens) : {timingReason:'short_timing'};
       const held = timing?.held || (timing?.flow>0 && timing.flow*4 < timing.ms-timing.ttft);
       const rate=held ? null : measurement.totalTokPerSec ?? null;
-      return {...r,createdAtMs:timing?.start ?? r.createdAtMs,decodeTokens,
+      return {...r,usageCreatedAtMs:r.createdAtMs,usageEndAtMs:end,createdAtMs:timing?.start ?? r.createdAtMs,decodeTokens,
         measurementVersion:MEASUREMENT_VERSION,isComplete:true,totalDurationSec:duration,
         nativeTtftSec:offset,reportedTtftSec:native,ttftSource:native==null?'unavailable':timing?.source??'native',
         speedBasis:'observed',decodeDurationSec:measurement.decodeDurationSec,
@@ -101,5 +135,5 @@ export function codexReader() {
       ...row,nativeTtftSec:reportedTtftSec,decodeStartSec:nativeTtftSec,
     }));
   }
-  return {read,requests};
+  return {read,requests,matchSession,turnIds:()=>[...turns.keys()]};
 }

@@ -222,6 +222,12 @@ const EN_SHORT_MONTHS = [
   'Dec',
 ];
 
+function trendCost(slot) {
+  if (!slot || (slot.calls>0 && slot.unpricedCalls>=slot.calls)) return '—';
+  const cost=Number(slot.costUsd || 0);
+  return formatUsd(cost,{precise:cost>0 && cost<0.1})+(slot.unpricedCalls?' + ?':'');
+}
+
 function normalizeHeatmapMode(mode) {
   return mode === 'week' || mode === 'month' || mode === 'all' ? mode : 'day';
 }
@@ -230,6 +236,7 @@ function createHeatmapAggAcc(extra = {}) {
   return {
     tokens: 0,
     costUsd: 0,
+    unpricedCalls: 0,
     calls: 0,
     minStartMs: Infinity,
     maxEndMs: 0,
@@ -245,6 +252,7 @@ function mergeSlotIntoHeatmapAcc(acc, slot) {
   const tok = safeSlotTokens(slot.tokens);
   acc.tokens += tok;
   acc.costUsd += Math.max(0, Number(slot.costUsd || 0));
+  acc.unpricedCalls += Number(slot.unpricedCalls || 0);
   acc.calls += Math.max(0, Number(slot.calls || 0));
 
   const sMs = Number(slot.startMs);
@@ -302,6 +310,7 @@ function finalizeHeatmapBucket(acc, customTitle, shortLabel, buildSegmentsFn) {
     customTitle,
     tokens: acc.tokens,
     costUsd: +acc.costUsd.toFixed(4),
+    unpricedCalls: acc.unpricedCalls,
     calls: acc.calls,
     modelSegments,
   };
@@ -468,7 +477,6 @@ function buildHeatmapBarView(slots, firstDow, totalWeeks, mode, buildSegmentsFn)
     buckets[col] = finalizeHeatmapBucket(runAcc, cumTitle, endDateStr, buildSegmentsFn);
   }
   const grandTotal = buckets[totalWeeks - 1]?.tokens || 0;
-  const grandCost = buckets[totalWeeks - 1]?.costUsd || 0;
   const colSpecs = buckets.map((b, col) => {
     const litRows =
       b.tokens > 0 && grandTotal > 0
@@ -486,7 +494,7 @@ function buildHeatmapBarView(slots, firstDow, totalWeeks, mode, buildSegmentsFn)
   const summaryText = t('chart.trend.hmCumSummary', {
     days: slots.length,
     tokens: formatTokensPrecise(grandTotal),
-    cost: formatUsd(grandCost),
+    cost: trendCost(buckets[totalWeeks - 1]),
   });
   return { buckets, colSpecs, summaryText };
 }
@@ -707,10 +715,7 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
     const title = slot.customTitle || formatTrendSlotFullLabel(slot) || slot.label || '--';
     const slotTok = safeSlotTokens(slot.tokens);
     const callsText = t('cons.callsCount', { calls: Math.max(0, Math.floor(Number(slot.calls) || 0)) });
-    const slotCost = Number.isFinite(Number(slot.costUsd)) ? Math.max(0, Number(slot.costUsd)) : 0;
-    const costText = formatUsd(slotCost, {
-      precise: slotCost > 0 && slotCost < 0.1,
-    });
+    const costText = trendCost(slot);
     const segments = Array.isArray(slot.modelSegments) ? slot.modelSegments : [];
     const segSig = segments
       .map((seg) => `${seg?.key || ''}:${seg?.label || ''}:${seg?.pctText || ''}:${seg?.tokens ?? ''}`)
@@ -1360,7 +1365,7 @@ export function createTrendAreaChart({ onSelectSlot = null } = {}) {
             mSig = s.modelSegments.map((m) => `${m.key}:${m.pctText}`).join(',');
           }
           const mergedCnt = Array.isArray(s?.mergedModels) ? s.mergedModels.length : 0;
-          return `${s?.startMs || ''}:${s?.label || ''}:${s?.fullLabel || ''}:${safeSlotTokens(s?.tokens)}:${Number(s?.costUsd || 0)}:${Number(s?.calls || 0)}:${mergedCnt}:${mSig}`;
+          return `${s?.startMs || ''}:${s?.label || ''}:${s?.fullLabel || ''}:${safeSlotTokens(s?.tokens)}:${Number(s?.costUsd || 0)}:${s?.unpricedCalls||0}:${Number(s?.calls || 0)}:${mergedCnt}:${mSig}`;
         })
         .join('|');
 

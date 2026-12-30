@@ -64,26 +64,6 @@ export const DEFAULT_OVERVIEW_MODULES = Object.freeze([
 
 export const DEFAULT_HOVER_MODULES = Object.freeze(['metrics', 'context']);
 
-export const OVERVIEW_METRIC_KEYS = Object.freeze([
-  'tps',
-  'ttft',
-  'avg_tps',
-  'avg_ttft',
-  'avg_cache',
-  'step_cost',
-  'session_cost',
-  'cache_hit',
-  'session_tokens',
-  'context_usage',
-]);
-
-export const DEFAULT_OVERVIEW_METRICS = Object.freeze([
-  'tps',
-  'ttft',
-  'avg_tps',
-  'step_cost',
-]);
-
 export const STEP_TABLE_COLUMN_KEYS = Object.freeze([
   'step',
   'time',
@@ -410,29 +390,6 @@ export function resolveEffectiveCliStatusLineSlots(settings) {
     return topbar;
   }
   return [...DEFAULT_CLI_STATUSLINE_SLOTS];
-}
-
-/**
- * 归一化实时监控第一行指标矩阵的槽位与顺序（1~4 项，默认 4 项）。
- *
- * @param {unknown} raw
- * @returns {string[]}
- */
-export function normalizeOverviewMetrics(raw) {
-  if (!Array.isArray(raw)) {
-    return [...DEFAULT_OVERVIEW_METRICS];
-  }
-  const seen = new Set();
-  const out = [];
-  for (const item of raw) {
-    const rawVal = String(item ?? '').trim();
-    const val = rawVal === 'cost' ? 'step_cost' : rawVal;
-    if (!OVERVIEW_METRIC_KEYS.includes(val) || seen.has(val)) continue;
-    seen.add(val);
-    out.push(val);
-    if (out.length >= 4) break;
-  }
-  return out.length > 0 ? out : ['tps'];
 }
 
 /**

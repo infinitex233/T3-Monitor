@@ -74,6 +74,38 @@ test('hourly T3 queries include instants and use the local day', () => {
   assert.equal(usageRequest({selectedTimeRange:'7d'},now).input.sinceDay,'2026-12-23');
 });
 
+test('rolling 24h matches T3 hourStart exactly, including split rows across midnight', () => {
+  const end = +new Date(2026,11,30,18,37,21,234);
+  const req = usageRequest({selectedTimeRange:'24h'},end);
+  const bucket = (index,day,tokens) => ({day,provider:'codex',model:'test',records:1,
+    hourStart:new Date(req.range.startMs+index*3600000).toISOString(),totals:{uncachedInputTokens:tokens}});
+  const {sinceDay,untilDay} = req.input;
+  const buckets = [bucket(0,sinceDay,100),bucket(5,sinceDay,200),
+    bucket(5,untilDay,300),bucket(23,untilDay,400)];
+  const {consumption:{trendSeries:slots,account,trendStartMs,trendEndMs}} = aggregate({buckets},req);
+  assert.equal(slots.length,24);
+  assert.equal(trendStartMs,req.range.startMs);
+  assert.equal(trendEndMs,end);
+  assert.equal(slots[0].label,'18:37');
+  assert.equal(slots[0].tokens,100);
+  assert.equal(slots[1].tokens,0);
+  assert.equal(slots[5].tokens,500);
+  assert.equal(slots[5].models[0].calls,2);
+  assert.equal(slots[23].tokens,400);
+  assert.equal(slots.reduce((sum,s)=>sum+s.tokens,0),account.totalTokens);
+  assert.equal(slots.reduce((sum,s)=>sum+s.calls,0),account.calls);
+});
+
+test('partial hours stop at the query end and daily ranges keep their final day', () => {
+  const start = now-90*60000;
+  const custom = usageRequest({selectedTimeRange:'custom',customStartMs:start,customEndMs:now});
+  const {trendSeries} = aggregate({buckets:[]},custom).consumption;
+  assert.equal(trendSeries.length,2);
+  assert.equal(trendSeries.at(-1).endMs,now);
+  const weekly = usageRequest({selectedTimeRange:'7d'},+new Date(2026,11,30));
+  assert.equal(aggregate({buckets:[]},weekly).consumption.trendSeries.length,7);
+});
+
 test('provider buckets reconcile with model and time-series totals and exports', () => {
   const rows = ['codex','claudeCode','antigravity','other'].map(provider => ({provider,model:'model',
     day:today.input.sinceDay,hourStart:today.input.sinceTime,records:3,costUsd:0.5,

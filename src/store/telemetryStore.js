@@ -17,7 +17,6 @@ import {
   normalizeHoverModules,
   normalizeModelDisplayMode,
   normalizeOrchestratorIdMode,
-  normalizeOverviewMetrics,
   normalizeOverviewModules,
   normalizePluginUpdateMode,
   normalizePopoverWidth,
@@ -78,7 +77,6 @@ export function resolveOverlayCtxInspectorAgentId(telemetry, ctxInspectorAgentId
 }
 export const normalizeClientHoverModules = normalizeHoverModules;
 export const normalizeClientOverviewModules = normalizeOverviewModules;
-export const normalizeClientOverviewMetrics = normalizeOverviewMetrics;
 export const normalizeClientStepColumns = normalizeStepTableColumns;
 export const normalizeClientUpdateMode = normalizePluginUpdateMode;
 export const normalizeClientOrchestratorIdMode = normalizeOrchestratorIdMode;
@@ -298,7 +296,7 @@ function normalize(raw = {}) {
     modelDisplayMode: normalizeModelDisplayMode(raw?.modelDisplayMode),
     showUpstreamModel: raw?.modelDisplayMode === 'upstream',
     windowMountMode: 'composer', enableWindowOverlay: true, pluginUpdateMode: 'off',
-    showTopbarMultiSession: true, overviewMetrics: normalizeOverviewMetrics(raw?.overviewMetrics ?? ['tps','ttft','cache_hit','session_tokens']),
+    showTopbarMultiSession: true,
     stepTableColumns: normalizeStepTableColumns(raw?.stepTableColumns),
     topbarCapsuleSlots: normalizeTopbarCapsuleSlots(raw?.topbarCapsuleSlots ?? ['tps','ttft','cache_hit','context']),
   };
@@ -334,6 +332,11 @@ function publish() {
 
 export function acceptThread(snapshot) {
   if (snapshot.directory) directory = snapshot.directory;
+  const selectedId=telemetryStore.getState().selectedConversationId;
+  if (snapshot.directory && selectedId && !directory.has(selectedId)) {
+    history.delete(selectedId);
+    telemetryStore.setState({selectedConversationId:''});
+  }
   const next = conversation(snapshot);
   if (env !== snapshot.environmentId || activeId !== next.cascadeId) {
     if (env !== snapshot.environmentId) {

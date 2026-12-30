@@ -2,7 +2,7 @@ import { nativeHistory } from './native.js';
 import { mountWindowOverlay } from './components/layout/WindowOverlayShell.js';
 import { telemetryStore, acceptThread, acceptUsage } from './store/telemetryStore.js';
 import { getVisibleMonitorView, uiStore } from './store/uiStore.js';
-import { threadDirectory, usageRequest } from './telemetry.js';
+import { threadDirectory, usageRequest, combineUsage } from './telemetry.js';
 import styles from '../styles.js';
 
 function subscribe(listener) {
@@ -48,12 +48,14 @@ export function useT3Monitor(React, useQuery, server, snapshot) {
   const [tick, setTick] = React.useState(0);
   const request = React.useMemo(() => root && key && environmentId
     ? usageRequest(telemetryStore.getState()) : null, [root, key, environmentId, tick]);
-  const atom = React.useMemo(() => {
-    if (!request || typeof server?.usageSummary!=='function') return null;
-    try { return server.usageSummary({environmentId,input:request.input}); }
-    catch { return null; }
+  const atoms = React.useMemo(() => {
+    if (!request || typeof server?.usageSummary!=='function') return [];
+    try { return request.inputs.map(input=>server.usageSummary({environmentId,input})); }
+    catch { return []; }
   }, [request,environmentId]);
-  const result = useQuery(atom);
+  // Keep hook order fixed. Whole days plus up to two 24 h slices per edge.
+  const a=useQuery(atoms[0]??null), b=useQuery(atoms[1]??null), c=useQuery(atoms[2]??null);
+  const d=useQuery(atoms[3]??null), e=useQuery(atoms[4]??null);
 
   React.useLayoutEffect(() => {
     if (!root) return;
@@ -69,8 +71,9 @@ export function useT3Monitor(React, useQuery, server, snapshot) {
     if (root) latest.update?.();
   }, [root, projection, thread, context]);
   React.useEffect(() => {
-    if (request) acceptUsage(environmentId, request, result);
-  }, [request, environmentId, result.data, result.error, result.isPending]);
+    if (request) acceptUsage(environmentId,request,combineUsage([a,b,c,d,e].slice(0,atoms.length)));
+  }, [request,environmentId,atoms,a.data,a.error,a.isPending,b.data,b.error,b.isPending,
+    c.data,c.error,c.isPending,d.data,d.error,d.isPending,e.data,e.error,e.isPending]);
   React.useEffect(() => {
     if (!root) return;
     const refresh = () => {
@@ -80,7 +83,7 @@ export function useT3Monitor(React, useQuery, server, snapshot) {
     const off = telemetryStore.subscribe(s => s.refresh, refresh, {immediate:false});
     const id = request && setInterval(() => { if (!document.hidden) refresh(); }, 60000);
     return () => { off(); clearInterval(id); };
-  }, [root, request, result.refresh]);
+  }, [root, request]);
 }
 
 // ChatView uses a quiet outline. Subscribe to the actual projection independently,

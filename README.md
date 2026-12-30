@@ -1,6 +1,8 @@
 # T3 Monitor
 
-T3 Monitor mounts a usage capsule between the attachment and model controls in the T3 Code composer. Click it to inspect requests, context, running threads, usage by provider and model, or settings. Narrow windows hide metrics as space runs out. Select the footer metrics, overview metrics and detail columns in Settings.
+T3 Monitor mounts a usage capsule between the attachment and model controls in the T3 Code composer. Click it to inspect requests, context, running threads, usage by provider and model, or settings. Narrow windows hide metrics as space runs out. Select the footer metrics and detail columns in Settings.
+
+Session Summary always shows Speed, TTFT, Cache and Cost. Speed uses the AGY median of eligible request rates. TTFT averages valid first-token delays. Cache is the share of session input tokens served from cache. Session cost stays unknown if any price is missing. Hover over the value for the priced subtotal and missing count. Hover over the capsule for the latest request metrics.
 
 ## Windows setup
 
@@ -22,9 +24,12 @@ The build discovers the installed ChatView and checks its structure. It has no v
 
 - T3 provides the session directory, provider turns, context limit and environment-wide usage summary. The collector reads local, non-archived provider turns. It never adds context usage to billed tokens. The Usage tab follows T3 permissions, scope and pricing.
 - Antigravity uses the vendored AGY Monitor SQLite and Protobuf readers against native conversation databases. It shares model-step extraction, speed filters, median, TTFT summary and pricing code. No second monitor or gateway is required. Developers can run **npm run sync:agy** to refresh vendored sources from a sibling checkout.
-- Codex rollout usage records are deduplicated by response ID. Input and output must reconcile with completed T3 turn totals. Otherwise the monitor keeps the T3 summary. Prior numerical timings can migrate from existing snapshots if the turn, request position, model, token counts and completion time agree.
+- Codex reads plain and Zstandard-compressed rollouts and deduplicates by response ID. Claude reads local project transcripts under CLAUDE_CONFIG_DIR (by default ~/.claude) and keeps one usage record per assistant message ID. All reported billing dimensions must reconcile with completed T3 turns. Other providers fall back to T3 summaries.
+- Imported sessions use the native session ID from the previous runtime. Codex history must balance against the provider ledger or match every host billing record by time and token counts. For rotated Claude logs the collector can use T3's local numeric usage cache when both transcript and record IDs agree. When a transcript is missing or inconsistent, the directory shows the available turn count or a dash. Chat messages never stand in for requests.
+- Native history processing runs in one worker owned by the active collector. Late timing records invalidate cached sessions across restarts. Custom usage ranges use exact hourly edges and whole calendar days in the middle, with each hourly query limited to 24 hours.
+- Prior numerical timings can migrate from existing snapshots if the turn, request position, model, token counts and completion time agree.
 - The built-in receiver matches stream observations by session, input, cache, output and completion time. Ambiguous matches are ignored. First content is the first observed text or tool argument delta. Earlier reasoning can start the decode window. If reasoning is hidden, only answer tokens count toward observed decode speed. Unreliable rates stay blank. Without stream telemetry a completed turn can supply first-request latency and rollout items may provide a speed observation.
-- Local context estimates use instructions, tools, messages, tool results and post-compaction history. UTF-8 length estimates are reconciled to the reported input. The latest output is counted once. Missing data can remain unclassified. Base64 image content is excluded from text counts.
+- Local context estimates use instructions, tools, messages, tool results and post-compaction history. UTF-8 length estimates are reconciled to the reported input. The latest output is counted once. While local records catch up within a running Codex turn, the last input breakdown stays visible and input growth is marked Pending. Missing data can remain unclassified. Cache hits stay in usage metrics. Base64 image content is excluded from text counts.
 - Override data locations with **T3_USERDATA_DIR**, **CODEX_HOME** and **T3_MONITOR_DATA_DIR**. The monitor keeps its own SQLite database and private receiver path in the **t3-monitor** subdirectory of T3 user data, outside the web frontend.
 
 ## Privacy and tests

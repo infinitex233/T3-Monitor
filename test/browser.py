@@ -1,7 +1,7 @@
 """Run after npm run build. All requests are intercepted in a fresh Chromium context."""
 from pathlib import Path
 from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 import mimetypes
 
 dist = Path(__file__).resolve().parents[1] / "dist"
@@ -13,9 +13,12 @@ html = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 import {attach} from '/monitor/src/host.js';
 import {acceptThread,acceptUsage,telemetryStore} from '/monitor/src/store/telemetryStore.js';
 import {usageRequest} from '/monitor/src/telemetry.js';
+import {MEASUREMENT_VERSION} from '/monitor/trajectory-metrics.mjs';
 window.hostEscapes=0;
 window.addEventListener('keydown', e=>{if(e.key==='Escape') window.hostEscapes++},true);
 window.removeMonitor=attach(document.querySelector('form'));
+window.failUsage=()=>acceptUsage('test',usageRequest(telemetryStore.getState()),{error:true});
+window.rangeDuration=()=>telemetryStore.getState().customEndMs-telemetryStore.getState().customStartMs;
 const now = Date.now();
 window.switchThread=(id,usedTokens=12500) => acceptThread({
   thread:{id,title:'测试会话 '+id}, environmentId:'test',context:{usedTokens,maxTokens:50000},
@@ -24,9 +27,32 @@ window.switchThread=(id,usedTokens=12500) => acceptThread({
       turnTokenUsage:{usageStatus:'complete',inputTokens:10000,cachedInputTokens:8100,outputTokens:850,reasoningTokens:250}}]}}
 );
 switchThread('A');
+window.showSummary=()=>{
+  const row=(offset,cache,out,ttft,seconds)=>({
+    source:'codex',modelKey:'auto/gpt-6.3-astra',createdAtMs:now-offset,
+    inputTokens: 10000 - cache, cacheReadTokens:cache,outputTokens:out,
+    measurementVersion:MEASUREMENT_VERSION,isComplete:true,speedSampleEligible:true,
+    totalDurationSec:ttft+seconds,nativeTtftSec:ttft,totalTokPerSec:out/seconds
+  });
+  acceptThread({thread:{id:'A'},environmentId:'test',context:{usedTokens:10600,maxTokens:50000},
+    requests:{t:[row(20000,6000,200,2,5),row(10000,9000,600,4,3)]},
+    projection:{thread:{id:'A'},providerTurns:[{id:'t',status:'completed',startedAt:now-20000}]}});
+};
+window.showBreakdown=(input,localInput)=>{
+  const reply=250, cached=8000, id='A';
+  const record=n=>({source:'codex',inputTokens:n-cached,cacheReadTokens:cached,outputTokens:reply,
+    createdAtMs:now-20000+n,totalDurationSec:1,isComplete:true,
+    contextBreakdown:{toolResultsTokens:n-5000,chatTokens:2600,systemPromptTokens:1100,
+      userRulesTokens:400,systemToolsTokens:300,skillsTokens:250,mcpToolsTokens:200,userInputTokens:150}});
+  acceptThread({thread:{id},environmentId:'test',context:{usedTokens:input+reply,maxTokens:50000,
+    inputTokens:input,cachedInputTokens:cached,outputTokens:reply},
+    requests:{t:localInput===10000?[record(10000)]:[record(10000),record(localInput)]},
+    projection:{thread:{id},providerTurns:[{id:'t',model:'Test model',status:'running',startedAt:now-12000}]}});
+};
 telemetryStore.subscribe(s=>s.selectedTimeRange,()=>{
-  const req=usageRequest(telemetryStore.getState());
-  const date=new Date(req.range.endMs);date.setMinutes(0,0,0);
+  const req=usageRequest(telemetryStore.getState(),+new Date(2026,11,30,18,37,21,234));
+  const date=new Date(req.range.key==='24h' ? req.range.startMs+17*3600000 : req.range.endMs);
+  if (req.range.key!=='24h') date.setMinutes(0,0,0);
   acceptUsage('test',req,{data:{buckets:[{day:req.input.untilDay,hourStart:date.toISOString(),provider:'test',model:'Test model',records:4,costUsd:0.42,totals:{uncachedInputTokens:7000,cachedInputTokens:3000,outputTokens:1000}}]}});
 });
 </script></html>"""
@@ -51,6 +77,8 @@ with sync_playwright() as p:
     page.on('pageerror',lambda e: (errors.append(e),print(e.stack)))
     page.on('console',lambda e: print(e.text) if e.type=='error' else None)
     page.route("**/*",intercept)
+    page.add_init_script("""localStorage.setItem('t3-monitor.preferences.v1',
+        JSON.stringify({overviewMetrics:['context_usage','session_tokens']}))""")
     page.goto("http://localhost/")
     cap=page.locator(".wm-capsule-btn")
     panel=page.locator(".wm-popover-panel")
@@ -64,10 +92,10 @@ with sync_playwright() as p:
     assert slots.count()==4, cap.inner_text()
     height=page.locator('.footer').bounding_box()['height']
     page.set_viewport_size({"width":330,"height":840})
-    page.wait_for_timeout(250)
+    expect(slots).not_to_have_count(4)
     assert slots.count()<4
     page.set_viewport_size({"width":1160,"height":860})
-    page.wait_for_timeout(250)
+    expect(slots).to_have_count(4)
     assert slots.count()==4 and page.locator('.footer').bounding_box()['height']==height
     cap.hover()
     page.locator('.wm-hover-tip').wait_for()
@@ -80,34 +108,81 @@ with sync_playwright() as p:
     shot("overview")
     assert '25%' in panel.inner_text() and '81%' in panel.inner_text()
     assert 'Test model' in panel.inner_text()
+    summary=panel.locator('.session-summary-panel')
+    summary_labels=summary.locator('.cell-label')
+    expect(summary_labels).to_have_text(['速度','首字','缓存','费用'])
+    page.evaluate('showSummary()')
+    values=summary.locator('.cell-num')
+    expect(values.nth(0)).to_have_text('120')
+    expect(values.nth(1)).to_have_text('3.0')
+    expect(values.nth(2)).to_have_text('75%')
+    expect(values.nth(3)).to_have_text('$0.078')
+    shot('session-summary')
+    panel.locator('.ctx-legend-toggle').click()
+    legend=panel.locator('.ctx-legend-grid:visible')
+    for host,local in [(10000,10000),(11000,10000),(11000,11000),(10000,11000)]:
+        page.evaluate('([a,b])=>showBreakdown(a,b)',[host,local])
+        expected=9+int(host>local)
+        expect(legend.locator('.legend-item:visible')).to_have_count(expected)
+        expect(panel.locator('.ctx-summary-pct:visible')).to_have_text(f'{(host+250)/500}%')
+        labels=legend.inner_text()
+        assert all(label in labels for label in ('工具结果','对话历史','系统提示词','用户规则','模型回复','用户消息')), labels
+        assert '缓存输入' not in labels and '新增输入' not in labels
+        assert ('待同步' in labels)==(host>local)
+        assert panel.locator('.ctx-segment-meter:visible .progress-seg.is-active').count()==expected
+        if host>local:
+            shot('context-sync')
+    panel.locator('.ctx-legend-toggle').click()
+    page.evaluate("switchThread('A')")
     page.get_by_text('曲线',exact=True).first.click()
     page.get_by_text('点阵',exact=True).first.click()
     page.get_by_text('列表',exact=True).first.click()
     page.get_by_text("用量统计",exact=True).first.click()
     shot("usage")
     assert '$0.42' in panel.inner_text()
+    peak=panel.locator('.trend-peak-pill:visible')
+    expect(peak).to_contain_text('18:00')
+    page.get_by_text('24小时',exact=True).first.click()
+    expect(peak).to_contain_text('11:37')
+    expect(peak).to_contain_text('11.0k')
+    shot("usage-24h")
+    assert panel.locator('.trend-line:visible').first.evaluate('el=>el.getBBox().height')>0
     page.get_by_text('7天',exact=True).first.click()
+    expect(peak).to_contain_text('12/30')
     page.get_by_text('自定义',exact=True).first.click()
+    assert page.evaluate('rangeDuration()')==86400000
+    page.evaluate('failUsage()')
+    expect(panel.get_by_text("读取失败，请刷新重试",exact=True)).to_be_visible()
+    page.get_by_text('7天',exact=True).first.click()
+    expect(peak).to_contain_text('12/30')
     page.get_by_text("偏好设置",exact=True).first.click()
     shot("settings")
     assert '显示方式' not in panel.inner_text()
+    assert '概览指标' not in panel.inner_text()
+    expect(panel.locator('.tm-choices details')).to_have_count(2)
     choices=panel.locator('.tm-choices details').first
     choices.locator('summary').click()
     cache=choices.locator('input[value="cache_hit"]')
     cache.uncheck()
     page.wait_for_timeout(250)
     assert slots.count()==3
+    assert 'overviewMetrics' not in page.evaluate("JSON.parse(localStorage.getItem('t3-monitor.preferences.v1'))")
     cache.check()
     page.wait_for_timeout(250)
     assert slots.count()==4
     page.get_by_text('English',exact=True).first.click()
     page.wait_for_timeout(300)
     assert 'Chat composer' not in panel.inner_text() and 'Settings' in panel.inner_text()
+    assert 'Overview metrics' not in panel.inner_text()
+    page.get_by_text('Live',exact=True).first.click()
+    expect(summary_labels).to_have_text(['Speed','TTFT','Cache','Cost'])
+    page.get_by_text('Settings',exact=True).first.click()
     page.get_by_text('简体中文',exact=True).first.click()
     page.get_by_text("实时监控",exact=True).first.click()
     page.evaluate("switchThread('B',35000)")
     page.set_viewport_size({"width":390,"height":740})
     shot("narrow")
+    expect(summary_labels).to_have_text(['速度','首字','缓存','费用'])
     assert '70%' in panel.inner_text()
     box=panel.bounding_box()
     assert box['x'] >= 0 and box['x'] + box['width'] <= 390

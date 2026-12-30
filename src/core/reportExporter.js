@@ -19,6 +19,13 @@ import {
 } from './formatters.js';
 import { buildXlsxWorkbookBytes } from './xlsxBuilder.js';
 
+// Preserve numerical values for fully priced groups. A subtotal with missing
+// prices is explicitly text so spreadsheet formulas cannot mistake it for a total.
+function exportCost(row, amount=row.costUsd) {
+  if (isFullyUnpricedModel(row) || amount==null) return null;
+  return row.unpricedCalls ? formatUsd(amount,{precise:true})+' + ?' : amount;
+}
+
 const RANGE_LABELS_ZH = Object.freeze({
   '5h': '近5小时',
   today: '今日',
@@ -215,9 +222,7 @@ function summarizeStepsForExport(list, displaySettings) {
     const validTps =
       !st.isCompactionStep &&
       !st.isImageGenStep &&
-      st.speedSampleEligible !== false &&
-      outTok >= 50 &&
-      !(st.selectedSpeedReason ?? st.speedReason) &&
+      (st.speedSampleEligible ?? (outTok>=50 && !(st.selectedSpeedReason ?? st.speedReason))) &&
       Number.isFinite(rate) &&
       rate > 0;
     const validTtft =
@@ -256,6 +261,7 @@ function summarizeStepsForExport(list, displaySettings) {
       byModel.set(mKey, mAcc);
     }
     mAcc.calls += 1;
+    if (st.cacheKnown===false) mAcc.cacheUnknown=true;
     mAcc.inTok += inTok;
     mAcc.cacheTok += cacheTok;
     mAcc.outTok += outTok;
@@ -281,6 +287,7 @@ function summarizeStepsForExport(list, displaySettings) {
     sumThink,
     sumReply,
     sumCost: list.some(s => s.costUsd == null) ? null : sumCost,
+    cacheUnknown:list.some(s=>s.cacheKnown===false),
     sumDuration,
     maxContext,
     avgTokPerSec: medianSpeed(rates),
@@ -393,7 +400,7 @@ export function buildStepsXlsx(
         ? Math.max(0, Number(st.responseTokens))
         : Math.max(0, outTok - thinkTok);
     const ctxTok = st.contextTokens == null ? null : Math.max(0, Number(st.contextTokens));
-    const cacheRatio = computeCacheHitRatio(inTok, cacheTok, st.cacheHitPct);
+    const cacheRatio = st.cacheKnown===false ? null : computeCacheHitRatio(inTok, cacheTok, st.cacheHitPct);
     const anomCount = Number(st.anomaly?.count || 0);
     const anomText = formatStepAnomaliesText(st, en, explicitLocale);
     const promptText = String(st.turnPrompt || st.rootTurnPrompt || '')
@@ -454,7 +461,7 @@ export function buildStepsXlsx(
   }
 
   if (list.length > 0) {
-    const overallCacheRatio = computeCacheHitRatio(agg.sumIn, agg.sumCache);
+    const overallCacheRatio = agg.cacheUnknown ? null : computeCacheHitRatio(agg.sumIn, agg.sumCache);
     stepRows.push({
       tone: 'summary',
       values: [
@@ -525,7 +532,7 @@ export function buildStepsXlsx(
         m.cacheTok,
         m.outTok,
         mTotal,
-        computeCacheHitRatio(m.inTok, m.cacheTok),
+        m.cacheUnknown ? null : computeCacheHitRatio(m.inTok, m.cacheTok),
         roundExportSpeed(medianSpeed(m.rates)),
         m.ttftCnt > 0 ? +(m.ttftSum / m.ttftCnt).toFixed(2) : null,
         m.cost,
@@ -540,7 +547,7 @@ export function buildStepsXlsx(
         agg.sumCache,
         agg.sumOut,
         agg.sumIn + agg.sumCache + agg.sumOut,
-        computeCacheHitRatio(agg.sumIn, agg.sumCache),
+        agg.cacheUnknown ? null : computeCacheHitRatio(agg.sumIn, agg.sumCache),
         roundExportSpeed(agg.avgTokPerSec),
         agg.ttftCnt > 0 ? +(agg.ttftSum / agg.ttftCnt).toFixed(2) : null,
         agg.sumCost,
@@ -584,7 +591,7 @@ export function buildStepsMarkdownReport(
   const agg = summarizeStepsForExport(list, displaySettings);
 
   const totalTok = agg.sumIn + agg.sumCache + agg.sumOut;
-  const cacheHitPct = formatPctNumber(computeCacheHitRatio(agg.sumIn, agg.sumCache) * 100);
+  const cacheHitPct = agg.cacheUnknown ? '—' : formatPctNumber(computeCacheHitRatio(agg.sumIn, agg.sumCache) * 100,{withSymbol:true});
   const avgTps = formatSpeedMetric(agg.avgTokPerSec, ' tok/s');
   const avgTtft = agg.ttftCnt > 0 ? formatMetric(agg.ttftSum / agg.ttftCnt, 's') : '—';
   const heading = title
@@ -600,7 +607,7 @@ export function buildStepsMarkdownReport(
         ...(cascadeId ? [`- **Session ID**: \`${cascadeId}\``] : []),
         ...(filterNote ? [`- **Scope**: ${filterNote}`] : []),
         `- **Steps**: ${list.length}${agg.compactionCount > 0 ? ` (${agg.compactionCount} compaction)` : ''}${agg.anomTotal > 0 ? ` · **Anomalies**: ${agg.anomTotal} across ${agg.anomSteps} steps` : ''}`,
-        `- **Total Tokens**: ${formatTokensPrecise(totalTok)} (Input ${formatTokensPrecise(agg.sumIn)} / Cache ${formatTokensPrecise(agg.sumCache)} · ${cacheHitPct}% / Output ${formatTokensPrecise(agg.sumOut)})`,
+        `- **Total Tokens**: ${formatTokensPrecise(totalTok)} (Input ${formatTokensPrecise(agg.sumIn)} / Cache ${formatTokensPrecise(agg.sumCache)} · ${cacheHitPct} / Output ${formatTokensPrecise(agg.sumOut)})`,
         `- **Est. Cost**: ${formatUsd(agg.sumCost, { precise: agg.sumCost > 0 && agg.sumCost < 0.1 })} · **Avg Speed**: ${avgTps} · **Avg TTFT**: ${avgTtft}`,
       ]
     : [
@@ -609,7 +616,7 @@ export function buildStepsMarkdownReport(
         ...(cascadeId ? [`- **会话 ID**: \`${cascadeId}\``] : []),
         ...(filterNote ? [`- **筛选范围**: ${filterNote}`] : []),
         `- **调用步数**: ${list.length}${agg.compactionCount > 0 ? `（含 ${agg.compactionCount} 次自动压缩）` : ''}${agg.anomTotal > 0 ? ` · **异常事件**: ${agg.anomTotal} 次（涉及 ${agg.anomSteps} 步）` : ''}`,
-        `- **总 Token**: ${formatTokensPrecise(totalTok)}（新输入 ${formatTokensPrecise(agg.sumIn)} / 缓存读取 ${formatTokensPrecise(agg.sumCache)} · ${cacheHitPct}% / 输出 ${formatTokensPrecise(agg.sumOut)}）`,
+        `- **总 Token**: ${formatTokensPrecise(totalTok)}（新输入 ${formatTokensPrecise(agg.sumIn)} / 缓存读取 ${formatTokensPrecise(agg.sumCache)} · ${cacheHitPct} / 输出 ${formatTokensPrecise(agg.sumOut)}）`,
         `- **预估费用**: ${formatUsd(agg.sumCost, { precise: agg.sumCost > 0 && agg.sumCost < 0.1 })} · **平均速率**: ${avgTps} · **平均首字**: ${avgTtft}`,
       ];
 
@@ -625,7 +632,7 @@ export function buildStepsMarkdownReport(
     );
     for (const m of agg.sortedModels) {
       const mTotal = m.inTok + m.cacheTok + m.outTok;
-      const mCache = formatPctNumber(computeCacheHitRatio(m.inTok, m.cacheTok) * 100, {
+      const mCache = m.cacheUnknown ? '—' : formatPctNumber(computeCacheHitRatio(m.inTok, m.cacheTok) * 100, {
         withSymbol: true,
       });
       const mTps = formatSpeedMetric(medianSpeed(m.rates), ' tok/s');
@@ -787,14 +794,14 @@ export function buildConsumptionXlsx(
     ],
     [
       en ? 'Cache Saved (USD)' : '缓存节省 (USD)',
-      { value: accSaved, type: 'usd2' },
+        { value: exportCost(acc,accSaved), type: 'usd2' },
       en ? 'Estimated savings from prompt caching' : '相比全量未缓存输入估算节省的费用',
     ],
     {
       tone: 'summary',
       values: [
         en ? 'Est. Cost (USD)' : '预估费用 (USD)',
-        { value: isFullyUnpricedModel(acc) ? null : accCost, type: 'usd2' },
+        { value: exportCost(acc,accCost), type: 'usd2' },
         en ? 'Estimated from official model list pricing' : '按模型官方阶梯定价汇总估算',
       ],
     }
@@ -871,7 +878,7 @@ export function buildConsumptionXlsx(
         totTok,
         computeCacheHitRatio(inTok, cacheTok, m.cacheHitPct),
         tps,
-        isFullyUnpricedModel(m) ? null : cost,
+        exportCost(m,cost),
       ];
     });
     const directAccountTps =
@@ -897,7 +904,7 @@ export function buildConsumptionXlsx(
                 ? tpsTokSum / tpsSecSum
                 : null)
         ),
-        mCost,
+        exportCost(acc,mCost),
       ],
     });
     sheets.push({
@@ -1110,7 +1117,7 @@ export function buildConsumptionXlsx(
         cacheTok,
         outTok,
         totTok,
-        cost,
+        exportCost(slot,cost),
       ];
     });
     trendRows.push({
@@ -1123,7 +1130,7 @@ export function buildConsumptionXlsx(
         tCache,
         tOut,
         tTot,
-        tCost,
+        exportCost(acc,tCost),
       ],
     });
     sheets.push({
@@ -1174,7 +1181,7 @@ export function buildConsumptionXlsx(
         outTok,
         totTok,
         computeCacheHitRatio(inTok, cacheTok, s.cacheHitPct),
-        cost,
+        exportCost(s,cost),
       ];
     });
     srcRows.push({
@@ -1187,7 +1194,7 @@ export function buildConsumptionXlsx(
         srcOut,
         srcTot,
         computeCacheHitRatio(srcIn, srcCache),
-        srcCost,
+        exportCost(acc,srcCost),
       ],
     });
     sheets.push({

@@ -524,6 +524,10 @@
 .progress-seg.seg-assistant {
   background-color: var(--ctx-assistant);
 }
+.progress-seg.seg-pending,
+.swatch.seg-pending {
+  background-color: var(--text-muted);
+}
 .progress-seg.seg-tool-results {
   background-color: var(--ctx-tool-results);
 }

@@ -10,6 +10,8 @@ import { getConversationDirs } from './config.mjs';
 import { readLocalSqliteTrajectory } from './cli-sqlite-reader.mjs';
 import { measurements, hash } from './measurements.mjs';
 import { agyRequest, codexReader } from './requests.mjs';
+import { importedThreads, claudeFiles, claudeReader, claudeRows, codexPath, usageArchive, matchesHostUsage } from './history.mjs';
+import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
 
 const home = os.homedir();
 const user = process.env.T3_USERDATA_DIR || path.join(home,'.t3/userdata');
@@ -17,16 +19,13 @@ const codex = process.env.CODEX_HOME || path.join(home,'.codex');
 const local = fileURLToPath(new URL('../dist/monitor/local/', import.meta.url));
 const db = file => new DatabaseSync(file,{readOnly:true,allowExtension:false});
 const stamp = file => {const s=fs.statSync(file,{throwIfNoEntry:false});return s ? s.mtimeMs+':'+s.size : '';};
-function readCodex(file, id, readers) {
-  const base = path.basename(file);
-  if (!base.startsWith('rollout-') || !base.includes(id) ||
-      !['sessions','archived_sessions'].some(n=>path.resolve(file).startsWith(path.resolve(codex,n)+path.sep))) return;
+function readLog(file, factory, readers) {
   const s = fs.statSync(file,{throwIfNoEntry:false});
   if (!s || s.size > 512*1024*1024) return;
   let state = readers.get(file);
   if (!state || state.size > s.size || state.ino !== s.ino ||
       (s.size===state.size && state.mtime!==s.mtimeMs) || file.endsWith('.zst'))
-    state = {size:0,ino:s.ino,tail:Buffer.alloc(0),...codexReader()};
+    state = {size:0,ino:s.ino,tail:Buffer.alloc(0),...factory()};
   if (s.size !== state.size) {
     // Chunk large histories. Carry partial UTF-8 lines as bytes, never as
     // slices retaining the entire file. Each full line is consumed once.
@@ -65,15 +64,15 @@ const query = `SELECT t.thread_id tid, t.provider_turn_id id, t.status state, t.
  json_extract(p.payload_json,'$.nativeThreadRef.nativeId')) session,
  json_extract(t.payload_json,'$.nativeTurnRef.nativeId') turn,
  json_extract(t.payload_json,'$.turnTokenUsage') usage,
- json_extract(t.payload_json,'$.model') model
+ json_extract(t.payload_json,'$.model') model,
+ (r.status IS 'rolled_back' OR json_extract(t.payload_json,'$.promptDropped') IS 1
+   OR json_extract(t.payload_json,'$.turnTokenUsage.localCommand') IS 1) excluded
  FROM orchestration_v2_projection_provider_turns t
  JOIN orchestration_v2_projection_threads h ON h.thread_id=t.thread_id
  JOIN orchestration_v2_projection_provider_threads p ON t.provider_thread_id=p.provider_thread_id
  LEFT JOIN orchestration_v2_projection_run_attempts a ON t.run_attempt_id=a.attempt_id
  LEFT JOIN orchestration_v2_projection_runs r ON r.run_id=a.run_id
- WHERE h.deleted_at IS NULL AND h.archived_at IS NULL AND r.status IS NOT 'rolled_back'
- AND json_extract(t.payload_json,'$.promptDropped') IS NOT 1
- AND json_extract(t.payload_json,'$.turnTokenUsage.localCommand') IS NOT 1
+ WHERE h.deleted_at IS NULL AND h.archived_at IS NULL
  ORDER BY t.started_at`;
 
 function atomic(file,text) {
@@ -92,89 +91,163 @@ function oldRecords(dir,key) {
   catch { return {}; }
 }
 
+function summarize(turns,records,json,count=turns.find(t=>t.imported)?.legacyTurns) {
+  const stepCount=turns.reduce((n,t)=>n+(records[t.id]?.length||(t.imported?0:1)),0)||null;
+  const legacyTurns=!stepCount && Number.isSafeInteger(count) && count>0 ? count : undefined;
+  return {stepCount,legacyTurns,revision:hash(json).slice(0,18),
+    native:turns.some(t=>records[t.id]?.length>0)};
+}
+
 export function collector(output = local,store=measurements()) {
   const env = fs.readFileSync(path.join(user,'environment-id'),'utf8').trim();
   if (!env) throw new Error('No local environment');
   const dir = path.join(output,hash(env));
   fs.mkdirSync(dir,{recursive:true});
   const last = new Map(), readers=new Map();
+  const archive=usageArchive(user);
 
   let previous = '', lastSweep=0;
   return function update() {
     const database = db(path.join(user,'statev2.sqlite'));
     let codexDb;
     try {
-      const rows = database.prepare(query).all();
-      const changed=store.changes();
+      // Even an excluded attempt closes the preceding transcript window.
+      // Repeated references to the same native turn share its end boundary.
+      const raw=database.prepare(query).all(),nextClaude=new Map();
+      for (let i=raw.length-1;i>=0;i--) {
+        const r=raw[i];
+        if (r.driver!=='claudeAgent' || !r.session) continue;
+        const next=nextClaude.get(r.session);
+        if (next) r.historyUntil=r.turn && r.turn===next.turn ? next.historyUntil : next.start;
+        nextClaude.set(r.session,r);
+      }
+      const rows = distinctTurns(raw.filter(r=>!r.excluded),r=>r.session && r.turn &&
+        JSON.stringify([r.tid,r.driver,r.session,r.turn]));
+      try { rows.push(...importedThreads(database,rows)); }
+      catch (error) { console.warn('Legacy history unavailable',error.code); }
+      const versions=store.versions();
       const files = new Map(), groups = new Map(), index = Object.create(null);
       try {
         codexDb = db(path.join(codex,'state_5.sqlite'));
-        const lookup = codexDb.prepare('SELECT rollout_path file FROM threads WHERE id=?');
-        for (const r of rows) if (r.driver==='codex' && r.session && !files.has(r.session)) {
-          let file=lookup.get(r.session)?.file;
-          // The Windows extended path must use the same key during reads and eviction.
-          if (file?.startsWith(path.sep.repeat(2)+'?'+path.sep)) file=file.slice(4);
-          files.set(r.session,file);
+        const lookup = codexDb.prepare('SELECT rollout_path file,tokens_used tokens FROM threads WHERE id=?');
+        for (const r of rows) if (r.driver==='codex' && r.session && (!files.has(r.session)||r.imported)) {
+          const info=lookup.get(r.session);
+          if (r.imported) r.expected=info?.tokens;
+          files.set(r.session,codexPath(info?.file,r.session,codex));
         }
       } catch {}
+      let archived=new Map();
+      const missing=new Set(rows.filter(r=>r.imported && r.session && r.driver==='codex').map(r=>r.session));
+      if (rows.some(r=>r.driver==='claudeAgent')) {
+        try {
+          const transcripts=claudeFiles();
+          for (const r of rows) if (r.driver==='claudeAgent' && r.session) {
+            if (transcripts.has(r.session)) files.set(r.session,transcripts.get(r.session));
+            else missing.add(r.session);
+          }
+        } catch (error) { console.warn('Claude history unavailable',error.code); }
+      }
+      try { archived=archive(missing); }
+      catch (error) { console.warn('Usage history unavailable',error.code); }
       const roots=[...getConversationDirs()].reverse();
       for (const r of rows) {
         if (r.driver!=='antigravity' || !/^[a-f0-9-]{36}$/i.test(r.session) || files.has(r.session)) continue;
         files.set(r.session,roots.map(root=>path.join(root,r.session+'.db')).find(f=>fs.existsSync(f)));
       }
       const stamps=new Map();
+      for (const [session,records] of archived) stamps.set(session,hash(JSON.stringify(records)));
       for (const [id,f] of files) {
-        if (f) stamps.set(id,stamp(f)+(f.endsWith('.db')?stamp(f+'-wal'):''));
+        if (f) stamps.set(id,(stamps.get(id)||'')+stamp(f)+(f.endsWith('.db')?stamp(f+'-wal'):''));
       }
       const native = new Map();
-      const stats={threads:0,turns:rows.length,codex:0,agy:0,failed:0};
+      const stats={threads:0,turns:rows.length,codex:0,agy:0,claude:0,failed:0};
       for (const row of rows) {
         if (!groups.has(row.tid)) groups.set(row.tid,[]);
         groups.get(row.tid).push(row);
       }
       for (const [tid,turns] of groups) {
         const key = hash(tid);
-        const signature = hash(JSON.stringify([2,turns,turns.map(t=>stamps.get(t.session))]));
+        const signature = hash(JSON.stringify([8,turns,turns.map(t=>[stamps.get(t.session),
+          t.session && versions.get(hash(t.session))])]));
         const prev = last.get(key);
-        const dirty=changed.size && turns.some(r=>r.session && changed.has(hash(r.session)));
-        if (prev && prev.signature===signature && !dirty) {
+        if (prev && prev.signature===signature) {
           index[tid]=prev.summary;
           continue;
         }
         const saved=store.load(key);
-        if (!prev && !dirty && saved?.signature===signature && !turns.some(t=>t.state==='running')) {
-          const records=JSON.parse(saved.records);
-          const stepCount=turns.reduce((n,t)=>n+(records[t.id]?.length||1),0);
-          const revision=hash(saved.records).slice(0,18);
-          const summary={stepCount,revision,native:Object.keys(records).length>0};
-          if (summary.native) atomic(path.join(dir,key+'.json'),saved.records);
+        if (!prev && saved?.signature===signature && !turns.some(t=>t.state==='running')) {
+          const {$legacyTurns,...records}=JSON.parse(saved.records);
+          const json=JSON.stringify(records);
+          const summary=summarize(turns,records,json,$legacyTurns);
+          if (summary.native) atomic(path.join(dir,key+'.json'),json);
           index[tid]=summary;
           last.set(key,{signature,summary});
           continue;
         }
         const prior=saved ? JSON.parse(saved.records) : oldRecords(dir,key);
-        let steps=0;
+        let steps=0,failed=false,legacyTurns=turns.find(t=>t.imported)?.legacyTurns;
         const details = Object.create(null);
         for (const r of turns) {
           let requests=[];
           try {
             if (r.driver==='codex' && files.get(r.session)) {
-              if (!native.has(r.session)) native.set(r.session,readCodex(files.get(r.session),r.session,readers));
-              requests=native.get(r.session)?.requests(r.turn,r.session,store.match,prior[r.id]) || [];
+              if (!native.has(r.session)) {
+                const log=readLog(files.get(r.session),codexReader,readers);
+                native.set(r.session,{log,matches:log?.matchSession(r.session,store.match)});
+              }
+              const {log,matches}=native.get(r.session);
+              if (log && r.imported) {
+                const ids=log.turnIds();
+                const all=[];
+                let include=true;
+                for (const id of ids) {
+                  if (id===r.before) include=false;
+                  const group=log.requests(id,r.session,store.match,prior[r.id]?.slice(requests.length),matches);
+                  all.push(...group);
+                  if (include) requests.push(...group);
+                }
+                const total=all.reduce((s,x)=>s+x.inputTokens+x.cacheReadTokens+x.outputTokens,0);
+                const host=archived.get(r.session);
+                const corroborated=host?.driver==='codex' &&
+                  host.name===path.basename(files.get(r.session)).replace(/\.zst$/,'') && matchesHostUsage(all,host.rows);
+                if (total!==r.expected && !corroborated) {
+                  if (!r.boundaryId && ids.length) legacyTurns=ids.length;
+                  requests=[];
+                }
+              } else if (log) requests=log.requests(r.turn,r.session,store.match,prior[r.id],matches);
+            } else if (r.driver==='claudeAgent' && files.get(r.session)) {
+              if (!native.has(r.session)) native.set(r.session,readLog(files.get(r.session),()=>claudeReader(r.session),readers));
+              requests=native.get(r.session)?.requests(r) || [];
+            } else if (r.driver==='claudeAgent' && archived.get(r.session)?.driver==='claude') {
+              requests=claudeRows(archived.get(r.session).rows,r);
             } else if (r.driver==='antigravity' && files.get(r.session)) {
               if (!native.has(r.session)) native.set(r.session,readAgy(files.get(r.session)));
               requests=native.get(r.session).filter(s=>s.createdAtMs>=Date.parse(r.start) &&
                 (!r.finish || s.createdAtMs<=Date.parse(r.finish)));
             }
-          } catch { stats.failed++; }
+            if (r.imported && r.boundaryId) {
+              const cutoff=Date.parse(r.cutoff);
+              requests=requests.filter(x=>x.source==='codex'
+                ? x.usageCreatedAtMs<cutoff && x.usageEndAtMs<=cutoff : x.createdAtMs<cutoff);
+              if (requests.length && r.beforeId) requests[0]={...requests[0],beforeTurn:r.beforeId};
+            }
+          } catch (error) {
+            console.warn('Provider history unavailable',error.code || error.name);
+            readers.delete(files.get(r.session));
+            stats.failed++;
+            failed=true;
+          }
           const u = r.usage && JSON.parse(r.usage);
           // Preserve verified T3 history when the provider has pruned the source.
           if (!requests.length && u?.usageStatus==='complete' && r.state==='completed' &&
               Array.isArray(prior[r.id]) && prior[r.id].every(s=>s.source==='agy' && r.driver==='antigravity')) {
             requests=prior[r.id].map(s=>agyRequest(s,{...s,maxContextBudgetTokens:s.limitTokens}));
           }
-          if (!requests.length && saved && r.driver==='codex' && r.state==='completed' &&
-              u?.usageStatus==='complete' && prior[r.id]?.every(s=>s.source==='codex')) requests=prior[r.id];
+          if (!requests.length && saved && r.state==='completed' &&
+              u?.usageStatus==='complete' &&
+              prior[r.id]?.every(s=>s.source===(r.driver==='claudeAgent'?'claude':r.driver))) {
+            requests=r.driver==='claudeAgent'?claudeRows(prior[r.id],r):prior[r.id];
+          }
           // AGY may prune older breakdowns while retaining the generation metadata.
           if (r.driver==='antigravity') requests.forEach((s,i)=>{
             const old=prior[r.id]?.[i];
@@ -184,20 +257,24 @@ export function collector(output = local,store=measurements()) {
               s.contextBreakdown=agyRequest(old,old).contextBreakdown;
           });
           // Native and host accounting are alternatives, never additive.
-          const matches = u?.usageStatus !== 'complete' ||
-            (requests.reduce((s,x)=>s+x.outputTokens,0)===u.outputTokens &&
-             requests.reduce((s,x)=>s+x.inputTokens+x.cacheReadTokens,0)===u.inputTokens);
-          if (requests.length && matches) {
+          if (reconciles(requests,u)) {
             details[r.id]=requests;
-            stats[r.driver==='codex'?'codex':'agy']+=requests.length;
+            stats[requests[0].source]+=requests.length;
             steps+=requests.length;
-          } else steps++;
+          } else if (!r.imported) steps++;
         }
-        const json=JSON.stringify(details), revision=hash(json).slice(0,18);
-        if (saved?.records!==json || saved.signature!==signature) store.save(key,signature,json);
-        if (prev?.summary.revision!==revision && (Object.keys(details).length || prev?.summary.native))
+        if (failed) {
+          if (prev) index[tid]=prev.summary;
+          else index[tid]={stepCount:steps||null,native:false};
+          continue;
+        }
+        const json=JSON.stringify(details),summary=summarize(turns,details,json,legacyTurns);
+        // Keep fallback counts in the private cache and index only. Every
+        // property of a published request snapshot must be a request array.
+        const cached=summary.legacyTurns ? JSON.stringify({$legacyTurns:summary.legacyTurns}) : json;
+        if (saved?.records!==cached || saved.signature!==signature) store.save(key,signature,cached);
+        if (prev?.summary.revision!==summary.revision && (summary.native || prev?.summary.native))
           atomic(path.join(dir,key+'.json'),json);
-        const summary={stepCount:steps,revision,native:Object.keys(details).length>0};
         index[tid]=summary;
         last.set(key,{signature,summary});
       }

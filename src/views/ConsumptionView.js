@@ -188,19 +188,19 @@ export const ConsumptionView = defineComponent({
           const st = telemetryStore.getState();
           if (!hasCommittedCustomRange && st.selectedTimeRange !== 'custom') {
             const nowMs = Date.now();
-            draftStartMs = floorToStartOfMinuteMs(nowMs - 24 * 3600 * 1000);
             draftEndMs = ceilToEndOfMinuteMs(nowMs);
+            draftStartMs = draftEndMs + 1 - 24 * 3600 * 1000;
             hasUncommittedCustomDraft = false;
             startPicker.setValue(draftStartMs);
             endPicker.setValue(draftEndMs);
             selectConsumptionTimeRange('custom', {
               customStartMs: draftStartMs,
-              customEndMs: draftEndMs,
+              customEndMs: draftEndMs+1,
             });
             return;
           }
           draftStartMs = st.customStartMs;
-          draftEndMs = st.customEndMs;
+          draftEndMs = st.customEndMs-1;
           hasUncommittedCustomDraft = false;
           startPicker.setValue(draftStartMs);
           endPicker.setValue(draftEndMs);
@@ -251,7 +251,7 @@ export const ConsumptionView = defineComponent({
           endPicker.setValue(maxMs);
           selectConsumptionTimeRange('custom', {
             customStartMs: minMs,
-            customEndMs: maxMs,
+            customEndMs: maxMs+1,
           });
         },
       },
@@ -391,8 +391,8 @@ export const ConsumptionView = defineComponent({
     ]);
 
     function drillDownToTimeRange(startMs, endMsExclusive) {
-      const minMs = floorToStartOfMinuteMs(startMs);
-      const maxMs = ceilToEndOfMinuteMs(endMsExclusive - 1);
+      const minMs = startMs;
+      const maxMs = endMsExclusive - 1;
       if (!(minMs > 0) || !(maxMs > minMs)) return;
       draftStartMs = minMs;
       draftEndMs = maxMs;
@@ -402,7 +402,7 @@ export const ConsumptionView = defineComponent({
       endPicker.setValue(maxMs);
       selectConsumptionTimeRange('custom', {
         customStartMs: minMs,
-        customEndMs: maxMs,
+        customEndMs: endMsExclusive,
       });
     }
 
@@ -599,16 +599,6 @@ export const ConsumptionView = defineComponent({
      */
     function renderConsumptionData(slice) {
       if (!slice) return;
-      patchAttr(pendingEl, 'hidden', !slice.compact);
-      patchAttr(viewScrollbar.el, 'hidden', slice.compact);
-      if (slice.compact) {
-        patchText(pendingEl, t(slice.usageState === 'error' ? 'usage.error' : 'usage.loading'));
-        return;
-      }
-      if (slice.usageState === 'restricted' || slice.usageState === 'error') {
-        patchAttr(pendingEl, 'hidden', false);
-        patchText(pendingEl, t('usage.' + slice.usageState));
-      }
       const cons = slice.consumption || {};
       const rangeInfo = cons.selectedRange || {};
 
@@ -617,7 +607,7 @@ export const ConsumptionView = defineComponent({
       patchAttr(customRangeBar, 'hidden', slice.range !== 'custom');
       if (!hasUncommittedCustomDraft) {
         draftStartMs = slice.customStartMs;
-        draftEndMs = slice.customEndMs;
+        draftEndMs = slice.customEndMs-1;
         startPicker.setValue(draftStartMs);
         endPicker.setValue(draftEndMs);
       }
@@ -626,7 +616,13 @@ export const ConsumptionView = defineComponent({
       const rangeMatches = matchesConsumptionRange(
         rangeInfo, slice.range, slice.customStartMs, slice.customEndMs
       );
-      if (rangeInfo.key && !rangeMatches) {
+      const failed=slice.usageState==='error' || slice.usageState==='restricted';
+      const pending=failed || slice.compact || !rangeMatches;
+      patchAttr(pendingEl,'hidden',!pending);
+      for (const el of [dateSpanBadge,unifiedMatrixEl,overviewSegBar.el,heroTokenSplitSub,trendPanel,modelsPanel])
+        patchAttr(el,'hidden',pending);
+      if (pending) {
+        patchText(pendingEl,t(failed?'usage.'+slice.usageState:'usage.loading'));
         consExportMenu.refs.setHidden(true);
         return;
       }

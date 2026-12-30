@@ -1,4 +1,5 @@
-import { speedMetric, summarizeSpeed, summarizeTtft } from '../trajectory-metrics.mjs';
+import { speedMetric, summarizeSpeed, summarizeTtft, MEASUREMENT_VERSION } from '../trajectory-metrics.mjs';
+import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
 import { contextWindow } from './context.js';
 import { estimate, identify } from './pricing.js';
 
@@ -43,11 +44,18 @@ export function validTurns(p) {
   const rolled = new Set(p?.runs?.filter(r => r.status === 'rolled_back').map(r => r.id));
   const runs = new Map(p?.attempts?.map(a => [a.id, a.runId]));
   const seen = new Set();
-  return (p?.providerTurns || []).filter(turn=>{
+  const sessions=new Map(Array.isArray(p?.providerThreads) ?
+    p.providerThreads.map(t=>[t.id,t.nativeThreadRef?.nativeId]) : []);
+  const turns=(p?.providerTurns || []).filter(turn=>{
     if (turn.promptDropped || rolled.has(runs.get(turn.runAttemptId)) ||
         turn.turnTokenUsage?.localCommand || seen.has(turn.id)) return false;
     seen.add(turn.id);
     return true;
+  });
+  return distinctTurns(turns,t=>{
+    const session=t.nativeThreadRef?.nativeId || sessions.get(t.providerThreadId) || t.providerThreadId;
+    const turn=t.nativeTurnRef?.nativeId;
+    return session && turn && JSON.stringify([session,turn]);
   });
 }
 
@@ -60,9 +68,7 @@ function requestSteps(turn, records, cascadeId, model) {
   const usage=turn.turnTokenUsage;
   const running = turn.status==='running';
   // Reject stale/incomplete local files when T3 has final counters.
-  const detailed = records?.length && (usage?.usageStatus!=='complete' ||
-    (records.reduce((sum,r)=>sum+r.inputTokens+r.cacheReadTokens,0)===usage.inputTokens &&
-     records.reduce((sum,r)=>sum+r.outputTokens,0)===usage.outputTokens));
+  const detailed = reconciles(records,usage);
   const cached = detailed && memo.get(records);
   if (cached && cached.turn === turn.id && cached.cascadeId === cascadeId &&
       cached.status === turn.status && cached.model === model) return cached.rows;
@@ -71,7 +77,7 @@ function requestSteps(turn, records, cascadeId, model) {
       cacheCreationTokens:native.cacheCreationTokens, outputTokens:native.outputTokens,
       reasoningTokens:native.thinkingTokens, usageStatus:native.isComplete?'complete':'partial'} : usage;
     const start = native?.createdAtMs || time(turn.startedAt);
-    const end = native ? start+Math.round(native.totalDurationSec*1000) : time(turn.completedAt);
+    const end = native ? start+Math.round((native.totalDurationSec??0)*1000) : time(turn.completedAt);
     const input = count(u?.inputTokens);
     const tokens = split(input,u?.cachedInputTokens,count(u?.outputTokens),u?.reasoningTokens);
     const raw = native?.responseModel || native?.modelKey || model;
@@ -79,32 +85,59 @@ function requestSteps(turn, records, cascadeId, model) {
     const {price,...labels} = identity;
     const metric = native && speedMetric(forSpeed(native));
     const ttft = native?.ttftSource==='unavailable' ? null : native?.nativeTtftSec;
-    const ttftSec = Number.isFinite(ttft) && ttft>=0 && ttft<=native.totalDurationSec+0.01 ? ttft : null;
+    const ttftSec = native?.measurementVersion===MEASUREMENT_VERSION && native.isComplete &&
+      Number.isFinite(ttft) && ttft>=0 && ttft<=native.totalDurationSec+0.01 ? ttft : null;
     return {...tokens,...labels,cascadeId,turnId:turn.id,createdAtMs:start,completedAtMs:end,
       isRunning:!native && running,isComplete:native?.isComplete ?? !!end,
       usageKnown:u?.usageStatus==='complete',status:turn.status,
+      speedSampleEligible:metric?.eligible===true,isCompactionStep:!!native?.isCompactionStep,
+      isImageGenStep:!!native?.isImageGenStep,
       granularity:native?'request':'turn',contextTokens:native?input:turn.tokenUsage?.usedTokens ?? null,
       ...estimate(raw,u,start,!!native,undefined,identity),
       ttftSec,nativeTtftSec:ttftSec,ttftSource:native?.ttftSource,
       totalDurationSec:native?.totalDurationSec ?? (start && end>start ? (end-start)/1000 : null),
       tokPerSec:metric?.value ?? null,selectedSpeedReason:metric?.reason || (!metric ? 'missing_ttft' : null),
+      cacheKnown:!input || Number.isFinite(u?.cachedInputTokens),
       cacheHitPct:pct(u?.cachedInputTokens,input),agentId:'main',isMain:true};
   });
   if (detailed) memo.set(records, {turn:turn.id,cascadeId,status:turn.status,model,rows});
   return rows;
 }
 
+function contextRecords(projection, turn, records) {
+  if (!records?.length) return [];
+  const compacted=projection.turnItems?.findLast(entry=>{
+    const item=entry.item ?? entry;
+    return item.type==='compaction' && item.status==='completed' &&
+      (!item.providerThreadId || item.providerThreadId===turn.providerThreadId);
+  });
+  const item=compacted?.item ?? compacted;
+  if (!item) return records;
+  const resetAt=time(item.completedAt ?? item.updatedAt);
+  if (!resetAt) return [];
+  return records[0].createdAtMs>=resetAt ? records : records.filter(r=>r.createdAtMs>=resetAt);
+}
+
 export function conversation({thread,threadId,projection,context,requests={}}, now=Date.now()) {
   const cascadeId=thread?.id || threadId || '';
   const p=projection?.thread?.id===cascadeId ? projection : null;
   const turns=validTurns(p);
+  const history=requests.$history;
+  const before=history?.[0]?.beforeTurn;
+  if (p && history?.length && (before ? before===turns[0]?.id : !turns.length))
+    turns.unshift({id:'$history',status:'completed'});
   const steps=[],samples=[];
-  let lastContext;
+  let contextTurn, measuredTurn, reconciled;
   for (const turn of turns) {
-    if (turn.tokenUsage && (!p.thread.activeProviderThreadId || turn.providerThreadId===p.thread.activeProviderThreadId))
-      lastContext=turn.tokenUsage;
-    const model=turn.model || turn.turnTokenUsage?.models?.[0] || thread?.modelSelection?.model || '—';
+    const models=turn.turnTokenUsage?.models;
+    const model=models?.length>1 ? '—' : turn.model || models?.[0] || '—';
     const rows=requestSteps(turn,requests[turn.id],cascadeId,model);
+    if (!p.thread.activeProviderThreadId || turn.providerThreadId===p.thread.activeProviderThreadId) {
+      if (turn.providerThreadId!==contextTurn?.providerThreadId) measuredTurn=undefined;
+      contextTurn=turn;
+      reconciled=rows[0].granularity==='request';
+      if (turn.tokenUsage?.usedTokens!=null) measuredTurn=turn;
+    }
     if (rows[0].granularity==='request') samples.push(...requests[turn.id]);
     for (const row of rows) steps.push({...row,stepIndex:steps.length+1});
   }
@@ -115,11 +148,20 @@ export function conversation({thread,threadId,projection,context,requests={}}, n
   const ttftSummary=summarizeTtft(samples.filter(s=>s.ttftSource!=='unavailable'));
   const isRunning=!!(thread?.isRunning || ['preparing','starting','running','waiting'].includes(thread?.activityRunStatus || thread?.status) ||
     turns.some(t=>t.status==='running') || thread?.latestRun?.status==='running');
+  const lastContext=measuredTurn?.tokenUsage;
   const ctx=p ? context?.usedTokens != null && context.usedTokens===lastContext?.usedTokens
     ? {...lastContext,...context} : context ?? lastContext : null;
-  const latest=last?.granularity==='request'
-    ? requests[last.turnId]?.findLast(r=>r.createdAtMs===last.createdAtMs) : null;
-  const window=contextWindow(ctx,latest);
+  // A newly opened turn may still show the preceding turn's exact window.
+  // Never borrow a breakdown from another provider or from the billing sort.
+  const owner=measuredTurn && ctx?.usedTokens===lastContext.usedTokens
+    ? measuredTurn : contextTurn;
+  const records=owner && (reconciled || ctx?.usedTokens!=null)
+    ? contextRecords(p,owner,requests[owner.id]) : [];
+  // The final host counters may arrive one tick before the last local row.
+  const syncing=owner && owner===contextTurn && (owner.status==='running' ||
+    (!reconciled && owner.turnTokenUsage?.usageStatus==='complete' &&
+      records.reduce((sum,r)=>sum+r.inputTokens+r.cacheReadTokens,0)<owner.turnTokenUsage.inputTokens));
+  const window=contextWindow(ctx,records,syncing);
   const used=window.totalTokens,max=window.limitTokens;
   const unpriced=total.unpricedCalls;
   const subagents=subagentRows(p);
@@ -128,13 +170,14 @@ export function conversation({thread,threadId,projection,context,requests={}}, n
   return {
     ...total,cascadeId,title:thread?.title || p?.thread.title || 'T3 Code',
     agentId:'main',isMain:true,isRunning,isMainRunning:isRunning,loading:!!cascadeId && !p,
-    model:last?.modelLabel || thread?.modelSelection?.model,stepCount:p ? steps.length : undefined,
+    model:last?.modelLabel || thread?.modelSelection?.model,
+    stepCount:p && (steps.length || !p.messages?.length) ? steps.length : undefined,
     recentSteps:steps,latestTokPerSec:isRunning && recent!==last ? null : last?.tokPerSec ?? null,
     lastKnownTokPerSec:isRunning ? recent?.tokPerSec ?? null : null,
     latestTtftSec:last?.ttftSec ?? null,
     avgTokPerSec:speedSummary.avgTokPerSec,speedSummary,ttftSummary,
     latestSpeedReason:last?.selectedSpeedReason,
-    latestStepCostUsd:last?.costUsd ?? null,sessionCostUsd:steps.length>unpriced ? total.costUsd : null,
+    latestStepCostUsd:last?.costUsd ?? null,sessionCostUsd:steps.length && !unpriced ? total.costUsd : null,
     sessionUnpricedCalls:unpriced,hasReportedUsage:steps.some(s=>s.usageKnown || s.totalTokens>0),
     latestCacheHitPct:last?.cacheHitPct ?? pct(ctx?.cachedInputTokens,ctx?.inputTokens),
     sessionCacheHitPct:steps.some(s=>s.cacheHitPct==null && s.inputTokens>0) ? null : total.cacheHitPct,
@@ -159,14 +202,42 @@ export function usageRequest({selectedTimeRange: key, customStartMs, customEndMs
   if (key === 'all') start.setFullYear(2020, 0, 1);
   const startMs = key === 'custom' ? customStartMs : key === '24h' ? now - 24 * hour : +start;
   const endMs = key === 'custom' ? customEndMs : now;
-  const resolution = endMs - startMs <= 48 * hour ? 'hour' : 'day';
-  const input = { sinceDay: day(startMs), untilDay: day(endMs), resolution,
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, maxStaleMs: 30000 };
-  if (key === 'custom' || resolution === 'hour') {
-    input.sinceTime = new Date(startMs).toISOString();
-    input.untilTime = new Date(endMs).toISOString();
+  const common={timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,maxStaleMs:30000};
+  const hourly=(a,b)=>({...common,resolution:'hour',sinceDay:day(a),untilDay:day(b),
+    sinceTime:new Date(a).toISOString(),untilTime:new Date(b).toISOString()});
+  const daily=(a,b)=>({...common,resolution:'day',sinceDay:day(a),untilDay:day(b)});
+  const range={key,startMs,endMs};
+  if (endMs>startMs && endMs-startMs<=24*hour) {
+    const input=hourly(startMs,endMs);
+    return {range,input,inputs:[input]};
   }
-  return { range: {key, startMs, endMs}, input };
+  const input=daily(startMs,key==='custom'?endMs-1:endMs);
+  if (key!=='custom') return {range,input,inputs:[input]};
+  // Daily queries ignore time-of-day. Query only whole calendar days in the
+  // middle, plus the two disjoint edges. A DST fallback day may exceed 24 h.
+  const inputs=[];
+  const edge=(a,b)=>{
+    while (a<b) {
+      const next=Math.min(a+24*hour,b);
+      inputs.push(hourly(a,next));
+      a=next;
+    }
+  };
+  const first=new Date(startMs),last=new Date(endMs);
+  first.setHours(0,0,0,0);
+  if (+first<startMs) first.setDate(first.getDate()+1);
+  last.setHours(0,0,0,0);
+  edge(startMs,Math.min(+first,endMs));
+  if (+first<+last) inputs.push(daily(+first,+last-1));
+  edge(Math.max(+first,+last),endMs);
+  return {range,input,inputs};
+}
+
+export function combineUsage(results) {
+  if (!results.length || results.some(r=>r.error)) return {error:true};
+  if (results.some(r=>!r.data || r.isPending)) return {isPending:true};
+  return {data:{buckets:results.flatMap(r=>r.data.buckets || []),
+    accessRequests:results.flatMap(r=>r.data.accessRequests || [])}};
 }
 
 function collect(map, name, row) {
@@ -196,16 +267,19 @@ export function aggregate(summary, request) {
   }
   if (selectedRange.key === 'all') selectedRange.startMs = Math.min(selectedRange.endMs, ...slots.keys());
   const cursor = new Date(selectedRange.startMs);
-  cursor.setMinutes(0,0,0);
-  if (!hourly) cursor.setHours(0);
+  // T3 anchors hourStart to the exact sinceTime, including milliseconds.
+  // Hourly queries exclude untilTime, while daily queries include untilDay.
+  if (!hourly) cursor.setHours(0,0,0,0);
   const trendSeries = [];
-  while (+cursor <= selectedRange.endMs && trendSeries.length < 10000) {
+  const custom=selectedRange.key==='custom';
+  while ((hourly || custom ? +cursor < selectedRange.endMs : +cursor <= selectedRange.endMs) && trendSeries.length < 10000) {
     const startMs = +cursor;
     const {byModel, ...slot} = slots.get(startMs) || empty();
-    const label = hourly ? pad(cursor.getHours()) + ':00' : (cursor.getMonth()+1) + '/' + pad(cursor.getDate());
-    if (hourly) cursor.setTime(+cursor + hour);
+    const label = hourly ? pad(cursor.getHours()) + ':' + pad(cursor.getMinutes()) : (cursor.getMonth()+1) + '/' + pad(cursor.getDate());
+    if (hourly) cursor.setTime(Math.min(startMs + hour, selectedRange.endMs));
     else cursor.setDate(cursor.getDate() + 1);
-    trendSeries.push({ ...slot, index: trendSeries.length, startMs, endMs: +cursor, label,
+    trendSeries.push({ ...slot, index: trendSeries.length, startMs:custom?Math.max(startMs,selectedRange.startMs):startMs,
+      endMs:custom?Math.min(+cursor,selectedRange.endMs):+cursor,label,
       fullLabel: day(startMs) + (hourly ? ' ' + label : ''), granularity: hourly ? 'hour' : 'day',
       tokens: slot.totalTokens, models: byModel ? [...byModel.values()] : [] });
   }
@@ -236,7 +310,8 @@ export function threadDirectory(threads, summaries = {}, projects = new Map()) {
     map.set(t.id, {
       title:t.title, cascadeId:t.id, isRunning, isMainRunning:isRunning,
       runningSubagentCount:t.runningSubagentCount || 0,modelSelection:t.modelSelection,
-      stepCount:summaries[t.id]?.stepCount, updatedAtMs:time(t.updatedAt), workspaceName:projects.get(t.projectId) || t.workspaceName,
+      stepCount:summaries[t.id]?.stepCount,legacyTurns:summaries[t.id]?.legacyTurns,
+      updatedAtMs:time(t.updatedAt), workspaceName:projects.get(t.projectId) || t.workspaceName,
       mainActivity:isRunning ? activity(t,null,time(t.activityRunStartedAt || t.latestRun?.startedAt)) : null,
     });
   }

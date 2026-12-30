@@ -112,13 +112,74 @@ test('context counts reset at compaction and exclude the current answer',()=>{
   assert.equal(JSON.stringify(mix).includes('private'),false);
   const record={...reader().rows()[0],contextBreakdown:mix};
   assert.equal(view([record]).context.assistantTokens,254);
-  const fresh=contextWindow({usedTokens:103000,inputTokens:102000,cachedInputTokens:97000},record);
+  const fresh=contextWindow({usedTokens:103000,inputTokens:102000,cachedInputTokens:97000},[record]);
   assert.equal(fresh.toolResultsTokens,undefined);
-  assert.equal(fresh.freshPromptTokens,5000);
+  assert.equal(fresh.unclassifiedTokens,102000);
+  assert.equal(fresh.freshPromptTokens,undefined);
   p.observe('compacted',{replacement_history:[{type:'message',role:'user',content:'short'}]});
   const after=p.snapshot(9);
   assert.equal(after.toolResultsTokens,undefined);
   assert.equal(Object.values(after).reduce((a,b)=>a+b,0),9);
+});
+
+const liveTurn={...provider,status:'running',completedAt:null,turnTokenUsage:null,providerThreadId:'local'};
+const before={...reader().rows()[0],contextBreakdown:{toolResultsTokens:90000,chatTokens:10662}};
+const after={...before,createdAtMs:start+10000,inputTokens:5000,cacheReadTokens:97000,outputTokens:1000,
+  contextBreakdown:{toolResultsTokens:91000,chatTokens:11000}};
+const hostWindow=r=>({inputTokens:r.inputTokens+r.cacheReadTokens,cachedInputTokens:r.cacheReadTokens,
+  outputTokens:r.outputTokens,usedTokens:r.inputTokens+r.cacheReadTokens+r.outputTokens,maxTokens:200000});
+
+test('live context keeps content categories through either ordering of host and native updates',()=>{
+  const host=hostWindow(after);
+  const c=view([before],liveTurn,host);
+  assert.deepEqual(c.context,{...before.contextBreakdown,totalTokens:103000,limitTokens:200000,
+    assistantTokens:1000,pendingTokens:1338,source:'localEstimate'});
+  assert.equal(c.contextUsedPct,51.5);
+  assert.equal(c.totalTokens,100916);
+  assert.equal(c.cacheReadTokens,98200);
+  const final={...provider,turnTokenUsage:{usageStatus:'complete',inputTokens:202662,outputTokens:1254}};
+  const late=view([before],final,host);
+  assert.deepEqual(late.context,c.context);
+  assert.equal(late.recentSteps[0].granularity,'turn');
+  assert.equal(late.totalTokens,203916);
+  assert.equal(view([before,after],final,host).context.pendingTokens,undefined);
+  for (const r of [before,after]) {
+    const synced=view([before,after],liveTurn,hostWindow(r)).context;
+    assert.deepEqual(synced,{...r.contextBreakdown,assistantTokens:r.outputTokens,
+      totalTokens:hostWindow(r).usedTokens,limitTokens:200000,source:'localEstimate'});
+  }
+});
+
+test('context never carries pending categories across resets, invalid measurements or provider switches',()=>{
+  const host=hostWindow(after);
+  const projection={thread:{id:'A',activeProviderThreadId:'local'},providerTurns:[liveTurn]};
+  const snapshot={threadId:'A',requests:{t:[before]},projection,context:host};
+  const reset={item:{type:'compaction',status:'completed',completedAt:start+9500,providerThreadId:'local'}};
+  for(const c of [
+    view([after],liveTurn,hostWindow(before)),
+    view([before],liveTurn,{...hostWindow(before),cachedInputTokens:20000}),
+    view([{...before,contextBreakdown:{chatTokens:1}}],liveTurn,host),
+    view([],liveTurn,host),
+    conversation({...snapshot,projection:{...projection,turnItems:[reset]}}),
+    conversation({...snapshot,projection:{...projection,thread:{id:'A',activeProviderThreadId:'other'}}}),
+    conversation({...snapshot,projection:{...projection,providerTurns:[{...liveTurn,promptDropped:true}]}}),
+  ]) {
+    assert.equal(c.context.toolResultsTokens,undefined);
+    assert.equal(c.context.pendingTokens,undefined);
+    assert.equal(c.context.cachedPromptTokens,undefined);
+    assert.equal(c.context.unclassifiedTokens+c.context.assistantTokens,c.context.totalTokens);
+  }
+  const recovered=conversation({...snapshot,requests:{t:[before,after]},projection:{...projection,turnItems:[reset]}});
+  assert.equal(recovered.context.toolResultsTokens,91000);
+});
+
+test('a new turn can show the previous exact window but cannot reuse its mix for a different input',()=>{
+  const projection={thread:{id:'A'},providerTurns:[
+    {...provider,tokenUsage:hostWindow(before),providerThreadId:'local'}, {...liveTurn,id:'new'}]};
+  const s={threadId:'A',requests:{t:[before]},projection};
+  assert.equal(conversation(s).context.toolResultsTokens,90000);
+  assert.equal(conversation({...s,requests:{t:[before],new:[after]}}).context.toolResultsTokens,90000);
+  assert.equal(conversation({...s,context:hostWindow(after)}).context.toolResultsTokens,undefined);
 });
 
 test('missing telemetry, tool waits and short windows never manufacture first token samples',()=>{

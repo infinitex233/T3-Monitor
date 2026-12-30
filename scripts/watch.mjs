@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { listen } from '../backend/otel.mjs';
 import { acquire } from './lock.mjs';
 import { dataDir, measurements } from '../backend/measurements.mjs';
-import { collector } from '../backend/local.mjs';
+import { Worker } from 'node:worker_threads';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const marker=path.join(root,'dist','.t3-monitor');
 const resources=path.join(process.env.LOCALAPPDATA || '', 'Programs','t3code','resources');
@@ -19,7 +19,7 @@ const pidFile=path.join(dataDir,'collector.pid');
 const stamp=file=>fs.statSync(file,{throwIfNoEntry:false})?.mtimeMs;
 const once=process.argv.includes('--once');
 let lease,store,server,timer,stopping=false,pending=false;
-let update,build,previous,last=0,nextRetry=0,archiveTime;
+let worker,busy=false,build,previous,last=0,nextRetry=0,archiveTime;
 function release() {
   if (!lease) return;
   server?.close();
@@ -30,12 +30,13 @@ function release() {
   lease.close();
   lease=server=store=null;
 }
-function stop() {
+async function stop() {
   if (stopping) return;
   stopping=true;
   clearTimeout(timer);
+  if (worker) await worker.terminate();
   release();
-  process.exit(0);
+  process.exit(process.exitCode || 0);
 }
 process.once('SIGTERM',stop);
 process.once('SIGINT',stop);
@@ -81,13 +82,13 @@ function ready() {
   try {
     store=measurements();
     fs.writeFileSync(pidFile,String(process.pid));
-    update=null;
     archiveTime=fs.existsSync(archiveVersion)?fs.readFileSync(archiveVersion,'utf8'):'';
     tick();
   } catch (error) { retry(error); }
 }
 function tick() {
   try {
+    if (busy) return;
     const stat=fs.statSync(archive,{throwIfNoEntry:false});
     const mtime=stat && stat.mtimeMs+':'+stat.size;
     if (mtime && mtime!==archiveTime && Date.now()>=nextRetry) {
@@ -96,16 +97,34 @@ function tick() {
       else nextRetry=Date.now()+60000;
     }
     if (!fs.existsSync(marker)) return;
-    if (!update || build!==stamp(marker)) {
+    if (!worker || build!==stamp(marker)) {
       build=stamp(marker);
-      update=collector(undefined,store);
+      worker?.terminate();
+      const currentWorker=worker=new Worker(new URL('./collect.mjs',import.meta.url));
+      worker.on('message',({stats,error})=>{
+        if (stopping || currentWorker!==worker) return;
+        busy=false;
+        if (error) {
+          console.error(error);
+          pending=true;
+          if (once) process.exitCode=1;
+        } else if (once || stats.failed) console.error(stats);
+        if (once) void stop();
+      });
+      worker.on('error',err=>console.error(err.code || err.name));
+      worker.on('exit',()=>{
+        if (stopping || currentWorker!==worker) return;
+        busy=false;
+        worker=null;
+        if (once) { process.exitCode=1; void stop(); }
+      });
       previous=null;
     }
     const current=stamp(path.join(user,'statev2.sqlite-wal')) || stamp(path.join(user,'statev2.sqlite'));
     if (pending || !previous || current!==previous || Date.now()-last>=15000) {
-      const stats=update();
+      worker.postMessage('collect');
+      busy=true;
       pending=false;
-      if (!previous) console.error(stats);
       previous=current;
       last=Date.now();
     }

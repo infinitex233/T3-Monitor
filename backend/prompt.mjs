@@ -38,7 +38,20 @@ function message(counts,p) {
 
 export function promptHistory() {
   let base=0,history={},pending={},tools={};
+  const boundaries=[];
   function observe(type,p) {
+    if(type==='event_msg' && p.type==='task_started') {
+      boundaries.push({history:{...history},tools});
+    }
+    if(type==='event_msg' && p.type==='thread_rolled_back') {
+      const n=p.num_turns;
+      const at=Number.isSafeInteger(n) && n>0 ? boundaries.length-n : -1;
+      const restored=boundaries[at];
+      boundaries.length=Math.max(at,0);
+      history=restored?.history ?? {};
+      tools=restored?.tools ?? {};
+      pending={};
+    }
     if(type==='session_meta') base=weight(p.base_instructions?.text??p.base_instructions);
     if(type==='world_state' && p.state?.tools) {
       tools={};

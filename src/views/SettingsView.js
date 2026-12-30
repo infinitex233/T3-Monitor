@@ -11,7 +11,7 @@ import {
   normalizeClientThemeAccent,
   normalizeClientUiTheme,
 } from '../core/appearance.js';
-import { TOPBAR_SLOT_KEYS, MAX_TOPBAR_SLOTS, OVERVIEW_METRIC_KEYS, STEP_TABLE_COLUMN_KEYS }
+import { TOPBAR_SLOT_KEYS, MAX_TOPBAR_SLOTS, STEP_TABLE_COLUMN_KEYS }
   from '../../shared/settings-normalization.mjs';
 import { h, patchAttr, patchClasses, patchText } from '../core/domPatch.js';
 import { createBrandIcon, createSvgIcon, patchSvgIcon } from '../icons/SvgIcon.js';
@@ -320,7 +320,6 @@ export const SettingsView = defineComponent({
 
     const groups = [
       ['topbarCapsuleSlots', TOPBAR_SLOT_KEYS, 1, MAX_TOPBAR_SLOTS],
-      ['overviewMetrics', OVERVIEW_METRIC_KEYS, 1, 4],
       ['stepTableColumns', STEP_TABLE_COLUMN_KEYS.filter(k => k !== 'tokens_custom'), 2, STEP_TABLE_COLUMN_KEYS.length],
     ].map(([key, keys, min, max]) => {
       const title = h('summary', { className: 'form-label', style: 'cursor:pointer' });

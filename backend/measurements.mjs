@@ -23,12 +23,15 @@ export function measurements(file=path.join(dataDir,'monitor.sqlite')) {
     CREATE TABLE IF NOT EXISTS snapshots (
       thread TEXT PRIMARY KEY, signature TEXT, records TEXT);`);
   const insert=db.prepare('INSERT OR IGNORE INTO timings(session,start,end,ttft,think,flow,input,cache,output) VALUES(?,?,?,?,?,?,?,?,?)');
-  const find=db.prepare('SELECT * FROM timings WHERE session=? AND end BETWEEN ? AND ? AND input=? AND cache=? AND output=? LIMIT 2');
+  const find=db.prepare('SELECT * FROM timings WHERE session=? AND end BETWEEN ? AND ? AND input=? AND cache=? AND output=? AND start>=?');
+  const versions=db.prepare('SELECT session,max(id) AS version FROM timings GROUP BY session');
   const changes=db.prepare('SELECT id,session FROM timings WHERE id>? ORDER BY id');
   const snapshot=db.prepare('SELECT signature,records FROM snapshots WHERE thread=?');
   const save=db.prepare('INSERT OR REPLACE INTO snapshots VALUES(?,?,?)');
   const drop=db.prepare('DELETE FROM snapshots WHERE thread=?');
   let last=db.prepare('SELECT max(id) AS n FROM timings').get().n || 0;
+  let cursor=last;
+  const versionsBySession=new Map(versions.all().map(r=>[r.session,r.version]));
   return {
     record(id,r) {
       if(!id || ![r.start,r.end,r.input,r.output,r.cache].every(valid) || r.cache>r.input ||
@@ -39,10 +42,19 @@ export function measurements(file=path.join(dataDir,'monitor.sqlite')) {
     match(session,row) {
       if (!session) return;
       const found=find.all(hash(session),row.end-tolerance,row.end+tolerance,
-        row.inputTokens+row.cacheReadTokens,row.cacheReadTokens,row.outputTokens);
-      if (found.length!==1 || found[0].start<(row.earliest??row.createdAtMs)-tolerance) return;
-      const {start,end,ttft,think,flow}=found[0];
-      return {start,ms:end-start,ttft,think,flow,source:'otel'};
+        row.inputTokens+row.cacheReadTokens,row.cacheReadTokens,row.outputTokens,
+        (row.earliest??row.createdAtMs)-tolerance);
+      if (!found.length) return;
+      if (found.length>1) return {ambiguous:true,ids:found.map(r=>r.id)};
+      const {id,start,end,ttft,think,flow}=found[0];
+      return {id,start,ms:end-start,ttft,think,flow,source:'otel'};
+    },
+    versions() {
+      for (const {id,session} of changes.all(cursor)) {
+        versionsBySession.set(session,id);
+        cursor=id;
+      }
+      return versionsBySession;
     },
     changes() {
       const rows=changes.all(last);
@@ -69,5 +81,7 @@ export function previousTiming(old,row) {
   if(!valid(start)||!valid(ms)||!valid(ttft)||!ttft||ttft>ms||
     Math.abs(start+ms-row.end)>tolerance || start<(row.earliest??row.createdAtMs)-tolerance) return;
   return {start,ms,ttft,think:valid(think)&&think<ttft?think:null,
+    decodeTokens:Number.isSafeInteger(old.decodeTokens) && old.decodeTokens>=0 &&
+      old.decodeTokens<=row.outputTokens ? old.decodeTokens : undefined,
     held:old.speedReason==='held_burst', source:'history'};
 }

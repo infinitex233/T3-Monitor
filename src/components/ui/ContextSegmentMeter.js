@@ -11,8 +11,7 @@ import { t } from '../../i18n/index.js';
 
 export const EXTRA_CONTEXT_CHANNELS = [
   ['files','seg-user-input'], ['memory','seg-user-rules'], ['chat','seg-subagent-msg'],
-  ['upstream','seg-checkpoint'], ['cachedPrompt','seg-tool-results'],
-  ['freshPrompt','seg-user-input'], ['prompt','seg-system-prompt'],
+  ['upstream','seg-checkpoint'], ['pending','seg-pending'],
 ].map(([key,cls])=>({key,cls,labelKey:'ctx.ch.'+key,getVal:c=>Number(c[key+'Tokens'] || 0)}));
 
 const SEGMENT_DEFS = [

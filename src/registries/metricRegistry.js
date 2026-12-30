@@ -2,7 +2,7 @@
  * @fileoverview Decoupled Metric Registry (`metricRegistry.js`).
  * Centralizes presentation & option metadata for:
  * 1. Topbar / Composer Capsule Slots (1..5 items out of 8 metrics)
- * 2. Live Overview / Hover First-Row Metric Matrix (1..4 items out of 10 metrics)
+ * 2. Session overview and real-time hover metrics
  */
 
 import {
@@ -20,14 +20,12 @@ import {
   speedReasonText,
 } from '../core/formatters.js';
 import { t } from '../i18n/index.js';
-import { OVERVIEW_METRIC_KEYS } from '../../shared/settings-normalization.mjs';
 import {
   formatCompactCapsuleCost,
   formatCompactCapsuleTtft,
 } from '../../shared/telemetry-display-rules.mjs';
 
 export {
-  OVERVIEW_METRIC_KEYS,
   formatCompactCapsuleCost,
   formatCompactCapsuleTtft,
 };
@@ -316,15 +314,15 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
   }
 
   if (metricKey === 'avg_tps') {
-    const hasAvgSpeed = Number.isFinite(active.avgTokPerSec) && Number(active.avgTokPerSec) > 0;
-    const avgSpeedTone = hasAnySteps && hasAvgSpeed ? getSpeedToneClass(active.avgTokPerSec) : '';
+    const speed = active.avgTokPerSec;
+    const avgSpeedTone = hasAnySteps && speed != null ? getSpeedToneClass(speed) : '';
     return {
       key: 'avg_tps',
       label: t('ovMetric.avg_tps'),
       icon: 'pulse',
       iconSize: 11,
       isPulsing: false,
-      valueText: formatMetric(active.avgTokPerSec, ' tok/s'),
+      valueText: formatMetric(speed, ' tok/s'),
       valueClass: avgSpeedTone ? `cell-value ${avgSpeedTone}` : 'cell-value',
       subText: t('ovMetric.subValidSamples', {
         samples: sampleSummary(active.speedSummary),
@@ -352,11 +350,9 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
   }
 
   if (metricKey === 'avg_cache') {
-    const avgCache = active.sessionCacheHitPct ?? active.latestCacheHitPct;
+    const avgCache = active.sessionCacheHitPct;
     const hasAvg = hasAnySteps && avgCache != null && Number.isFinite(Number(avgCache));
-    const promptTok =
-      Math.max(0, Number(active.inputTokens || 0) + Number(active.cacheReadTokens || 0)) ||
-      Number(active.latestPromptTokens || 0);
+    const promptTok = Number(active.inputTokens || 0) + Number(active.cacheReadTokens || 0);
     const cacheTone = hasAvg ? getCacheToneClass(avgCache, promptTok) : '';
     return {
       key: 'avg_cache',
@@ -373,16 +369,13 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
 
   if (metricKey === 'step_cost' || metricKey === 'session_cost') {
     const stepCost = active.latestStepCostUsd;
-    const sessCost = Number(active.sessionCostUsd || 0);
-    const stepCnt = Number(active.stepCount || 0);
-    const isAllUnpriced =
-      stepCnt > 0 && Number(active.sessionUnpricedCalls || 0) >= stepCnt && !(sessCost > 0);
+    const sessCost = active.sessionCostUsd;
     const stepCostText =
       !hasAnySteps && stepCost == null ? '—' : formatUsd(stepCost, { precise: true });
     const totalCostText =
-      !hasAnySteps && active.sessionCostUsd == null
+      sessCost == null
         ? '—'
-        : formatUsd(isAllUnpriced ? null : sessCost, {
+        : formatUsd(sessCost, {
             precise: sessCost > 0 && sessCost < 0.1,
           });
 
@@ -403,6 +396,8 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
 
     return {
       key: 'session_cost',
+      title:active.sessionUnpricedCalls ? t('ovSummary.missingPrices',{count:active.sessionUnpricedCalls,
+        amount:formatUsd(active.costUsd,{precise:true})}) : '',
       label: t('ovMetric.session_cost'),
       icon: 'dollar',
       iconSize: 12,

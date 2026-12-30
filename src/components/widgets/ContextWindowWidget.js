@@ -398,7 +398,8 @@ export const ContextWindowWidget = defineComponent({
 
       const active = scopedConv || data?.activeConversation || {};
       const ctx = ctxAgent?.context || active.context || {};
-      patchAttr(titleTextEl,'title',ctx.source==='localEstimate' ? t('ctx.localEstimate') : null);
+      patchAttr(titleTextEl,'title',ctx.pendingTokens ? t('ctx.ch.pendingTitle') :
+        ctx.source==='localEstimate' ? t('ctx.localEstimate') : null);
 
       patchAttr(ctxAgentBadge, 'hidden', !(hasSubagents && ctxAgent));
       if (hasSubagents && ctxAgent) {

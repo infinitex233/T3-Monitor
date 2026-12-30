@@ -1,6 +1,6 @@
 /**
  * @fileoverview Standalone decoupled Metric Matrix Widget (`MetricMatrixWidget.js`).
- * Renders 1..4 user-selected telemetry cells dynamically via `metricRegistry.js`.
+ * Shows session aggregates in the overview and current request metrics on hover.
  */
 
 import { defineComponent } from '../../core/component.js';
@@ -15,13 +15,9 @@ import {
 import { createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
 import { resolveOverviewMetricCell } from '../../registries/metricRegistry.js';
-import {
-  normalizeClientOverviewMetrics,
-  resolveScopedConversation,
-} from '../../store/telemetryStore.js';
+import { resolveScopedConversation } from '../../store/telemetryStore.js';
 import { uiStore } from '../../store/uiStore.js';
 
-const LEGACY_OVERVIEW_METRICS_SIG = 'tps,ttft,avg_tps,step_cost';
 const HOVER_REALTIME_METRICS = Object.freeze([
   'tps',
   'ttft',
@@ -34,12 +30,6 @@ const SESSION_SUMMARY_METRICS = Object.freeze([
   'avg_cache',
   'session_cost',
 ]);
-const SESSION_SUMMARY_SHORT_LABEL_KEYS = Object.freeze({
-  avg_tps: 'ovSummary.avg_tps',
-  avg_ttft: 'ovSummary.avg_ttft',
-  avg_cache: 'ovSummary.avg_cache',
-  session_cost: 'ovSummary.session_cost',
-});
 
 const VALUE_WITH_UNIT_RE = /^([^\s]+?)(\s*(?:tok\/s|t\/s|ms|s))$/;
 
@@ -55,6 +45,7 @@ export const MetricMatrixWidget = defineComponent({
   setup({ props }) {
     const isSessionSummaryPanel = props?.mode === 'overview' && !props?.preview;
     const isHoverMetrics = props?.mode === 'hover';
+    const metricKeys = isHoverMetrics ? HOVER_REALTIME_METRICS : SESSION_SUMMARY_METRICS;
     const getCtxAgentId =
       typeof props?.getCtxAgentId === 'function'
         ? props.getCtxAgentId
@@ -105,18 +96,6 @@ export const MetricMatrixWidget = defineComponent({
       if (panelTitleTextEl) {
         patchText(panelTitleTextEl, t('ovSummary.title'));
       }
-      const normalizedKeys = normalizeClientOverviewMetrics(data?.settings?.overviewMetrics);
-      const isLegacyDefault = normalizedKeys.join(',') === LEGACY_OVERVIEW_METRICS_SIG;
-      const metricKeys =
-        isSessionSummaryPanel && isLegacyDefault
-          ? SESSION_SUMMARY_METRICS
-          : isHoverMetrics && isLegacyDefault
-            ? HOVER_REALTIME_METRICS
-            : normalizedKeys;
-      const colCount = Math.max(1, Math.min(4, metricKeys.length));
-      patchAttr(matrixEl, 'data-cols', String(colCount));
-      patchStyleVar(matrixEl, '--matrix-cols', String(colCount));
-
       const { hasSubagents, scopedConv, ctxAgent } = resolveScopedConversation(
         data,
         'all',
@@ -134,12 +113,7 @@ export const MetricMatrixWidget = defineComponent({
           settings,
           hasSubagents,
         });
-        if (isSessionSummaryPanel && SESSION_SUMMARY_SHORT_LABEL_KEYS[cell.key]) {
-          return {
-            ...cell,
-            label: t(SESSION_SUMMARY_SHORT_LABEL_KEYS[cell.key]),
-          };
-        }
+        if (!isHoverMetrics) return { ...cell, label: t('ovSummary.' + key) };
         if (isHoverMetrics && cell.key === 'cache_hit') {
           return {
             ...cell,
@@ -152,7 +126,7 @@ export const MetricMatrixWidget = defineComponent({
       patchKeyedList(matrixEl, cells, {
         keyFn: (cell) => cell.key,
         sigFn: (cell) =>
-          `${locale}:${cell.key}:${cell.label}:${cell.icon}:${cell.isPulsing}:${cell.valueClass}:${cell.valueText}`,
+          `${locale}:${cell.key}:${cell.label}:${cell.icon}:${cell.isPulsing}:${cell.valueClass}:${cell.valueText}:${cell.title||''}`,
         createRow: createMetricCellNode,
         updateRow: (refs, cell) => {
           patchText(refs.labelSpan, cell.label);
@@ -161,6 +135,7 @@ export const MetricMatrixWidget = defineComponent({
           refs.iconSvg.setAttribute('height', String(cell.iconSize));
           patchClasses(refs.iconSvg, { 'is-pulsing': Boolean(cell.isPulsing) });
           patchAttr(refs.valueEl, 'class', cell.valueClass);
+          patchAttr(refs.valueEl,'title',cell.title||null);
           const { main, unit } = splitValueUnit(cell.valueText);
           patchText(refs.valueMainSpan, main);
           patchText(refs.valueUnitSpan, unit);

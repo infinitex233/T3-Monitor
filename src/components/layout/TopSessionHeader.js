@@ -33,7 +33,7 @@ function compactInlineUuids(text) {
 
 function formatCompactConvStepsMeta(c) {
   if (!c) return '';
-  if (c.stepCount == null) return '—';
+  if (c.stepCount == null) return c.legacyTurns ? t('header.legacyTurns',{count:c.legacyTurns}) : '—';
   const main = Number(c.stepCount || 0);
   const totalSubs = Number(c.subagentCount || 0);
   const swarm = Number(c.swarmCount || 0);
@@ -63,7 +63,7 @@ function formatConvOptionTitle(c) {
   if (label) {
     parts.push(c?.swarmTitle && c.swarmTitle !== c.title ? `${label} · ${c.swarmTitle}` : label);
   }
-  const fullMeta = formatConversationMeta(c);
+  const fullMeta = c.stepCount==null ? t('header.noHistory') : formatConversationMeta(c);
   if (fullMeta) {
     parts.push(fullMeta);
   }

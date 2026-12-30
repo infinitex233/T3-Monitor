@@ -780,7 +780,7 @@ export function buildCapsuleSlotContext(
         ? capActive.latestCacheHitPct ?? capActive.sessionCacheHitPct ?? null
         : null,
     latestPromptTokens: capActive.latestPromptTokens ?? null,
-    sessionTokens,
+    sessionTokens:capActive.hasReportedUsage===false?null:sessionTokens,
   };
 }
 
