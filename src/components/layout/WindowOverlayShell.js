@@ -206,6 +206,7 @@ export function mountWindowOverlay(slot, stylesCss) {
   setI18nLanguage(telemetryStore.getState().telemetry?.settings?.language);
   let disposed = false;
   let popoverOpen = false;
+  let popoverAnchor = null;
   let tooltipOpen = false;
   let multiOpen = false;
   let multiPinned = false;
@@ -764,7 +765,7 @@ export function mountWindowOverlay(slot, stylesCss) {
   }
 
   function clearPopoverGeometry() {
-    for (const prop of ['top', 'left', 'width', 'height', 'maxWidth', 'maxHeight']) {
+    for (const prop of ['top', 'bottom', 'left', 'width', 'height', 'maxWidth', 'maxHeight']) {
       popoverEl.style[prop] = '';
     }
     popoverEl.style.removeProperty?.('--wm-popover-w');
@@ -1071,19 +1072,21 @@ export function mountWindowOverlay(slot, stylesCss) {
         ? spaceBelow < fixedBelowMinSpace && spaceAbove > spaceBelow
         : anchorRect.bottom + 6 + panelH > vh - 8 && spaceAbove > spaceBelow);
 
-    let top;
+    panelEl.style.height = '';
     if (openAbove) {
       const availAbove = Math.max(48, Math.floor(anchorRect.top - 20));
       const targetH = maxHeightCap > 0 ? Math.min(maxHeightCap, availAbove) : availAbove;
-      panelEl.style.height = '';
       panelEl.style.maxHeight = `${targetH}px`;
-      const effH = Math.min(Number(panelEl.offsetHeight) || panelH, targetH);
-      top = Math.max(12, Math.round(anchorRect.top - effH - 8));
+      // Keep the gap even in the frame before ResizeObserver sees a new height.
+      panelEl.style.top = 'auto';
+      const bottomEdge = Math.max(12 + targetH, Math.round(anchorRect.top - 8));
+      panelEl.style.bottom = `calc(100% - ${bottomEdge}px)`;
     } else {
-      panelEl.style.height = '';
       const minBelowTop = vh >= 120 ? 38 : 12;
       const maxBelowTop = Math.max(minBelowTop, vh - 60);
-      top = Math.max(minBelowTop, Math.min(maxBelowTop, Math.round(anchorRect.bottom + 6)));
+      const top = Math.max(minBelowTop, Math.min(maxBelowTop, Math.round(anchorRect.bottom + 6)));
+      panelEl.style.bottom = '';
+      panelEl.style.top = `${top}px`;
       const availBelow = Math.max(48, Math.floor(vh - top - 12));
       const targetH = maxHeightCap > 0 ? Math.min(maxHeightCap, availBelow) : availBelow;
       panelEl.style.maxHeight = `${targetH}px`;
@@ -1092,7 +1095,6 @@ export function mountWindowOverlay(slot, stylesCss) {
     let left = align === 'left' ? Math.round(anchorRect.left) : Math.round(rightEdge - panelW);
     left = Math.min(left, vw - panelW - 12);
     left = Math.max(minLeft, left);
-    panelEl.style.top = `${top}px`;
     panelEl.style.left = `${left}px`;
   }
 
@@ -1151,6 +1153,12 @@ export function mountWindowOverlay(slot, stylesCss) {
       const rightAnchorEdge = rawRightAnchorEdge / portalZoom;
 
       if (popoverOpen) {
+        // Follow the composer, not the changing widths of its buttons. Keep the
+        // initial right edge relative to the footer while the table grows left.
+        const footerLeft = footer.getBoundingClientRect().left;
+        if (!popoverAnchor || popoverAnchor.viewportWidth !== rawVw || popoverAnchor.zoom !== portalZoom) {
+          popoverAnchor = { viewportWidth: rawVw, zoom: portalZoom, offset: rawRightAnchorEdge - footerLeft };
+        }
         const maxPopCardW = Math.max(120, Math.min(vw - 24, vw - minLeft - 12));
         const popWidthMode = normalizeClientPopoverWidthMode(curSettings?.popoverWidthMode);
         let desiredPopW = Math.min(Math.round(POPOVER_BASE_WIDTH * panelScale), maxPopCardW);
@@ -1199,7 +1207,7 @@ export function mountWindowOverlay(slot, stylesCss) {
         applyAnchoredOverlayLayout(popoverEl, {
           anchorRect: bRect,
           align: 'right',
-          rightEdge: rightAnchorEdge,
+          rightEdge: (footerLeft + popoverAnchor.offset) / portalZoom,
           defaultWidth: desiredPopW,
           fallbackHeight: 620,
           maxHeightCap: 620,
@@ -1407,6 +1415,7 @@ export function mountWindowOverlay(slot, stylesCss) {
     if (popoverOpen === targetOpen) return;
     popoverOpen = targetOpen;
     if (!popoverOpen) {
+      popoverAnchor = null;
       closeAllPortaledSelects();
     }
     if (popoverOpen) {
@@ -1627,10 +1636,14 @@ export function mountWindowOverlay(slot, stylesCss) {
       selectedConversationId: st.selectedConversationId,
       settingsResetSeq: st.settingsResetSeq,
     }),
-    (slice) => {
+    () => {
       renderCapsuleTelemetry();
       if (popoverOpen) {
-        positionFloatingElements();
+        // The lazy table subscribes after the shell. Measure its new rows
+        // before paint instead of waiting for an unrelated telemetry update.
+        queueMicrotask(() => {
+          if (!disposed && popoverOpen) positionFloatingElements();
+        });
       }
     }
   );

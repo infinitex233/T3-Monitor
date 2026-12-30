@@ -27,14 +27,16 @@ window.switchThread=(id,usedTokens=12500) => acceptThread({
       turnTokenUsage:{usageStatus:'complete',inputTokens:10000,cachedInputTokens:8100,outputTokens:850,reasoningTokens:250}}]}}
 );
 switchThread('A');
-window.showSummary=()=>{
+window.showSummary=(count=0,subs=0,modelKey='auto/gpt-6.3-astra')=>{
+  const directory=new Map(Array.from({length:count},(_,i)=>['bg'+i,
+    {cascadeId:'bg'+i,isRunning:true,runningSubagentCount:i===0?subs:0}]));
   const row=(offset,cache,out,ttft,seconds)=>({
-    source:'codex',modelKey:'auto/gpt-6.3-astra',createdAtMs:now-offset,
+    source:'codex',modelKey,createdAtMs:now-offset,
     inputTokens: 10000 - cache, cacheReadTokens:cache,outputTokens:out,
     measurementVersion:MEASUREMENT_VERSION,isComplete:true,speedSampleEligible:true,
     totalDurationSec:ttft+seconds,nativeTtftSec:ttft,totalTokPerSec:out/seconds
   });
-  acceptThread({thread:{id:'A'},environmentId:'test',context:{usedTokens:10600,maxTokens:50000},
+  acceptThread({directory,thread:{id:'A'},environmentId:'test',context:{usedTokens:10600,maxTokens:50000},
     requests:{t:[row(20000,6000,200,2,5),row(10000,9000,600,4,3)]},
     projection:{thread:{id:'A'},providerTurns:[{id:'t',status:'completed',startedAt:now-20000}]}});
 };
@@ -125,6 +127,60 @@ with sync_playwright() as p:
     expect(values.nth(2)).to_have_text('75%')
     expect(values.nth(3)).to_have_text('$0.078')
     shot('session-summary')
+    # The table may grow left, but the running label and composer controls
+    # must not drag the open panel along when their widths change.
+    def edges():
+        return panel.evaluate("""async el=>{
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+          const {left,right,bottom}=el.getBoundingClientRect();
+          return [left,right,bottom];
+        }""")
+    initial=edges()
+    page.set_viewport_size({"width":1560,"height":860})
+    anchored=edges()
+    assert anchored[1]==initial[1]+200
+    def capsule_right():
+        return cap.evaluate("el=>el.getBoundingClientRect().right")
+    baseline=capsule_right()
+    for count,subs in [(1,1),(1,0),(10,0),(0,0)]:
+        page.evaluate('args=>showSummary(...args)',[count,subs])
+        assert edges()==anchored
+        if subs or count==10:
+            assert capsule_right()>baseline
+    for selector,width in [('[data-model]','510px'),('[data-attach]','105px')]:
+        button=page.locator(selector)
+        button.evaluate('(el,w)=>el.style.width=w',width)
+        assert edges()==anchored and capsule_right()!=baseline
+        button.evaluate("el=>el.style.width=''")
+        assert edges()==anchored
+    page.evaluate("showSummary(0,0,'extremely-long-provider-and-model-name-with-full-reasoning')")
+    expanded=edges()
+    assert expanded[0]<anchored[0] and expanded[1:]==anchored[1:]
+    page.evaluate("showSummary(1,1,'extremely-long-provider-and-model-name-with-full-reasoning')")
+    assert edges()==expanded
+    page.evaluate('showSummary()')
+    assert edges()==anchored
+    # Reopening uses the current capsule. Its width may shrink again before
+    # the main panel closes, including when the last subagent finishes.
+    page.evaluate('showSummary(1,1)')
+    cap.click()
+    panel.wait_for(state='hidden')
+    cap.click()
+    panel.wait_for()
+    reopened=edges()
+    assert abs(reopened[1]-capsule_right())<1 and reopened[1]>anchored[1]
+    page.evaluate('showSummary()')
+    assert edges()==reopened
+    page.set_viewport_size({"width":1160,"height":860})
+    assert edges()==initial
+    # Measure inside the same frame, before a resize observer can correct a jump.
+    assert panel.evaluate("""el=>{
+      const old=el.style.maxHeight, before=el.getBoundingClientRect();
+      el.style.maxHeight='240px';
+      const after=el.getBoundingClientRect();
+      el.style.maxHeight=old;
+      return after.height<before.height && after.bottom===before.bottom;
+    }""")
     panel.locator('.ctx-legend-toggle').click()
     legend=panel.locator('.ctx-legend-grid:visible')
     for host,local in [(10000,10000),(11000,10000),(11000,11000),(10000,11000)]:
