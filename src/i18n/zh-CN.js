@@ -417,7 +417,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   // Model display and maintenance
   'settings.oth.modelFormat': '模型名称',
   'settings.oth.modelShort': '简洁 (如 6.3-astra high)',
-  'settings.oth.modelUpstream': '原始 ID (如 auto/gpt-6.3-astra high)',
+  'settings.oth.modelUpstream': '原始 ID (如 gpt-6.3-astra high)',
   'settings.oth.cacheLabel': '缓存与重置',
   'settings.oth.rebuildBtn': '重建缓存',
   'settings.oth.rebuildingBtn': '重建中…',

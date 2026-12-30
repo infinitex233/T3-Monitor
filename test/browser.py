@@ -332,7 +332,7 @@ with sync_playwright() as p:
     page.get_by_text("偏好设置",exact=True).first.click()
     shot("settings")
     page.get_by_text('简洁 (如 6.3-astra high)',exact=True).first.click()
-    page.get_by_text('原始 ID (如 auto/gpt-6.3-astra high)',exact=True).last.click()
+    page.get_by_text('原始 ID (如 gpt-6.3-astra high)',exact=True).last.click()
     page.wait_for_timeout(350)
     page.get_by_text('实时监控',exact=True).first.click()
     page.evaluate('showSummary()')
@@ -348,7 +348,7 @@ with sync_playwright() as p:
     page.get_by_text('English',exact=True).first.click()
     page.wait_for_timeout(300)
     assert 'Chat composer' not in panel.inner_text() and 'Settings' in panel.inner_text()
-    assert 'Raw ID (e.g. auto/gpt-6.3-astra high)' in panel.inner_text()
+    assert 'Raw ID (e.g. gpt-6.3-astra high)' in panel.inner_text()
     assert all(label not in panel.inner_text() for label in ['Overview metrics','Footer metrics','Detail columns'])
     saved=page.evaluate("JSON.parse(localStorage.getItem('t3-monitor.preferences.v1'))")
     assert saved['language']=='en-US'
