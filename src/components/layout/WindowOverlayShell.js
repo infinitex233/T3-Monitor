@@ -206,7 +206,7 @@ export function mountWindowOverlay(slot, stylesCss) {
   setI18nLanguage(telemetryStore.getState().telemetry?.settings?.language);
   let disposed = false;
   let popoverOpen = false;
-  let popoverAnchor = null;
+  let capsuleAnchor = null;
   let tooltipOpen = false;
   let multiOpen = false;
   let multiPinned = false;
@@ -1040,8 +1040,7 @@ export function mountWindowOverlay(slot, stylesCss) {
     panelEl,
     {
       anchorRect,
-      align = 'right',
-      rightEdge = anchorRect.right,
+      centerX,
       defaultWidth,
       fallbackHeight = 320,
       maxHeightCap = 0,
@@ -1092,7 +1091,7 @@ export function mountWindowOverlay(slot, stylesCss) {
       panelEl.style.maxHeight = `${targetH}px`;
     }
     patchClasses(panelEl, { 'is-above': openAbove });
-    let left = align === 'left' ? Math.round(anchorRect.left) : Math.round(rightEdge - panelW);
+    let left = Math.round(centerX == null ? anchorRect.left : centerX - panelW / 2);
     left = Math.min(left, vw - panelW - 12);
     left = Math.max(minLeft, left);
     panelEl.style.left = `${left}px`;
@@ -1132,7 +1131,6 @@ export function mountWindowOverlay(slot, stylesCss) {
         const anchorRect = mRect.width > 0 || mRect.height > 0 ? mRect : bRect;
         applyAnchoredOverlayLayout(multiPanelEl, {
           anchorRect,
-          align: 'left',
           defaultWidth: defaultMultiW,
           fallbackHeight: 320,
           vw,
@@ -1143,22 +1141,20 @@ export function mountWindowOverlay(slot, stylesCss) {
         });
       }
 
-      const rawUpdateRect =
-        !topbarUpdateBtn.hasAttribute('hidden') && topbarUpdateBtn.getBoundingClientRect
-          ? readUntransformedAnchorRect(topbarUpdateBtn, topbarUpdateBtn.getBoundingClientRect())
-          : null;
-      const rawRightAnchorEdge = rawUpdateRect
-        ? Math.max(rawBRect.right, rawUpdateRect.right || 0)
-        : rawBRect.right;
-      const rightAnchorEdge = rawRightAnchorEdge / portalZoom;
+      if (!popoverOpen && (!tooltipOpen || multiOpen)) return;
+      // Keep the capsule's opening center relative to the composer as nearby
+      // controls change width. A wider table expands around the same center.
+      const footerLeft = footer.getBoundingClientRect().left;
+      if (!capsuleAnchor || capsuleAnchor.viewportWidth !== rawVw || capsuleAnchor.zoom !== portalZoom) {
+        capsuleAnchor = {
+          viewportWidth: rawVw,
+          zoom: portalZoom,
+          offset: (rawBRect.left + rawBRect.right) / 2 - footerLeft,
+        };
+      }
+      const centerX = (footerLeft + capsuleAnchor.offset) / portalZoom;
 
       if (popoverOpen) {
-        // Follow the composer, not the changing widths of its buttons. Keep the
-        // initial right edge relative to the footer while the table grows left.
-        const footerLeft = footer.getBoundingClientRect().left;
-        if (!popoverAnchor || popoverAnchor.viewportWidth !== rawVw || popoverAnchor.zoom !== portalZoom) {
-          popoverAnchor = { viewportWidth: rawVw, zoom: portalZoom, offset: rawRightAnchorEdge - footerLeft };
-        }
         const maxPopCardW = Math.max(120, Math.min(vw - 24, vw - minLeft - 12));
         const popWidthMode = normalizeClientPopoverWidthMode(curSettings?.popoverWidthMode);
         let desiredPopW = Math.min(Math.round(POPOVER_BASE_WIDTH * panelScale), maxPopCardW);
@@ -1206,8 +1202,7 @@ export function mountWindowOverlay(slot, stylesCss) {
         popoverEl.style.width = `${desiredPopW}px`;
         applyAnchoredOverlayLayout(popoverEl, {
           anchorRect: bRect,
-          align: 'right',
-          rightEdge: (footerLeft + popoverAnchor.offset) / portalZoom,
+          centerX,
           defaultWidth: desiredPopW,
           fallbackHeight: 620,
           maxHeightCap: 620,
@@ -1220,13 +1215,10 @@ export function mountWindowOverlay(slot, stylesCss) {
         });
         lastObservedPopoverH = Number(popoverEl.offsetHeight || 0);
         repositionAllPortaledSelects();
-      }
-
-      if (tooltipOpen && !popoverOpen && !multiOpen) {
+      } else {
         applyAnchoredOverlayLayout(hoverTipEl, {
           anchorRect: bRect,
-          align: 'right',
-          rightEdge: rightAnchorEdge,
+          centerX,
           defaultWidth: defaultCardW,
           fallbackHeight: 480,
           vw,
@@ -1395,6 +1387,7 @@ export function mountWindowOverlay(slot, stylesCss) {
         requestAnimationFrame(() => positionFloatingElements());
       }
     } else {
+      capsuleAnchor = null;
       hoverWidgetHost.pauseTickers();
     }
   }
@@ -1415,7 +1408,7 @@ export function mountWindowOverlay(slot, stylesCss) {
     if (popoverOpen === targetOpen) return;
     popoverOpen = targetOpen;
     if (!popoverOpen) {
-      popoverAnchor = null;
+      capsuleAnchor = null;
       closeAllPortaledSelects();
     }
     if (popoverOpen) {

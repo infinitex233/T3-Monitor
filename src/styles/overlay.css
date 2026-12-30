@@ -571,7 +571,7 @@
   pointer-events: auto;
   overflow: hidden;
   -webkit-app-region: no-drag;
-  transform-origin: top right;
+  transform-origin: top center;
   animation: wm-popover-in var(--dur-fast) var(--ease-fast);
 }
 
@@ -993,7 +993,7 @@
   overflow: hidden;
   contain: layout style;
   z-index: 2147483001;
-  transform-origin: top right;
+  transform-origin: top center;
   animation: wm-popover-in var(--dur-instant) var(--ease-fast);
 }
 
@@ -1040,13 +1040,9 @@
   pointer-events: auto;
 }
 
-.wm-popover-panel.is-above {
-  transform-origin: bottom right;
-  animation-name: wm-popover-in-up;
-}
-
+.wm-popover-panel.is-above,
 .wm-hover-tip.is-above {
-  transform-origin: bottom right;
+  transform-origin: bottom center;
   animation-name: wm-popover-in-up;
 }
 

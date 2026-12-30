@@ -100,8 +100,28 @@ with sync_playwright() as p:
     page.set_viewport_size({"width":1160,"height":860})
     expect(slots).to_have_count(4)
     assert slots.count()==4 and page.locator('.footer').bounding_box()['height']==height
+    def edges(element=panel):
+        return element.evaluate("""async el=>{
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+          const {left,right,bottom}=el.getBoundingClientRect();
+          return [left,right,bottom];
+        }""")
+    def center(rect):
+        return (rect[0]+rect[1])/2
+    def capsule_center():
+        return cap.evaluate("el=>{const r=el.getBoundingClientRect();return (r.left+r.right)/2}")
+    tip=page.locator('.wm-hover-tip')
+    page.evaluate('showSummary(1,1)')
     cap.hover()
-    page.locator('.wm-hover-tip').wait_for()
+    tip.wait_for()
+    page.wait_for_timeout(300)
+    hovered=edges(tip)
+    hover_center=capsule_center()
+    assert abs(center(hovered)-hover_center)<1
+    page.screenshot(path=str(dist.parent / ".work" / "hover.png"))
+    page.evaluate('showSummary()')
+    assert edges(tip)==hovered and capsule_center()!=hover_center
+    page.evaluate("switchThread('A')")
     cap.click()
     panel.wait_for()
     def shot(name):
@@ -127,35 +147,30 @@ with sync_playwright() as p:
     expect(values.nth(2)).to_have_text('75%')
     expect(values.nth(3)).to_have_text('$0.078')
     shot('session-summary')
-    # The table may grow left, but the running label and composer controls
+    # The table may grow on both sides, but the running label and composer controls
     # must not drag the open panel along when their widths change.
-    def edges():
-        return panel.evaluate("""async el=>{
-          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
-          const {left,right,bottom}=el.getBoundingClientRect();
-          return [left,right,bottom];
-        }""")
     initial=edges()
+    assert abs(center(initial)-capsule_center())<1
     page.set_viewport_size({"width":1560,"height":860})
     anchored=edges()
     assert anchored[1]==initial[1]+200
-    def capsule_right():
-        return cap.evaluate("el=>el.getBoundingClientRect().right")
-    baseline=capsule_right()
+    baseline=capsule_center()
+    assert abs(center(anchored)-baseline)<1
     for count,subs in [(1,1),(1,0),(10,0),(0,0)]:
         page.evaluate('args=>showSummary(...args)',[count,subs])
         assert edges()==anchored
         if subs or count==10:
-            assert capsule_right()>baseline
+            assert capsule_center()>baseline
     for selector,width in [('[data-model]','510px'),('[data-attach]','105px')]:
         button=page.locator(selector)
         button.evaluate('(el,w)=>el.style.width=w',width)
-        assert edges()==anchored and capsule_right()!=baseline
+        assert edges()==anchored and capsule_center()!=baseline
         button.evaluate("el=>el.style.width=''")
         assert edges()==anchored
     page.evaluate("showSummary(0,0,'extremely-long-provider-and-model-name-with-full-reasoning')")
     expanded=edges()
-    assert expanded[0]<anchored[0] and expanded[1:]==anchored[1:]
+    assert expanded[0]<anchored[0] and expanded[1]>anchored[1] and expanded[2]==anchored[2]
+    assert abs(center(expanded)-baseline)<1
     page.evaluate("showSummary(1,1,'extremely-long-provider-and-model-name-with-full-reasoning')")
     assert edges()==expanded
     page.evaluate('showSummary()')
@@ -168,7 +183,7 @@ with sync_playwright() as p:
     cap.click()
     panel.wait_for()
     reopened=edges()
-    assert abs(reopened[1]-capsule_right())<1 and reopened[1]>anchored[1]
+    assert abs(center(reopened)-capsule_center())<1 and center(reopened)>center(anchored)
     page.evaluate('showSummary()')
     assert edges()==reopened
     page.set_viewport_size({"width":1160,"height":860})
