@@ -34,6 +34,7 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   const line=(ms,type,payload)=>JSON.stringify({type,timestamp:new Date(start+ms).toISOString(),payload});
   const data=['old','new'].flatMap((turn_id,i)=>[
     line(10000*i,'event_msg',{type:'task_started',turn_id}),
+    line(10000*i+100,'turn_context',{turn_id,model:'auto/gpt-6.3-astra',effort:i?'high':'low'}),
     line(10000*i+200,'response_item',{type:'message',role:'user',content:'never save me'}),
     line(10000*i+4000,'token_usage_record',{turn_id,response_id:turn_id,model:'gpt-6.3-astra',
       usage:{input_tokens:100,cached_input_tokens:15,output_tokens:70}})]);
@@ -76,6 +77,8 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   update=collector(out,store);update();
   const requests=read(hash('a'));
   assert.equal(requests.$history[0].nativeTtftSec,1);
+  assert.equal(requests.$history[0].effort,'low');
+  assert.equal(requests.v2[0].effort,'high');
   assert.equal(requests.v2[0].nativeTtftSec,1.3);
   assert.equal(conversation({threadId:'a',projection:{thread:{id:'a'},providerTurns:[{id:'v2'}]},requests}).totalTokens,340);
   // The raw first v2 turn remains a boundary even if T3 rolls it back.

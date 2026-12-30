@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregate, conversation, threadDirectory, usageRequest } from '../src/telemetry.js';
 import { estimate } from '../src/pricing.js';
+import { resolveModelDisplayInfo as display, mergeModelsByDisplayName } from '../src/core/formatters.js';
+import { modelParts } from '../shared/model-identity.mjs';
 import { acceptThread, acceptUsage, telemetryStore, selectConversation, selectConsumptionTimeRange } from '../src/store/telemetryStore.js';
 import { buildCapsuleSlotContext } from '../src/components/widgets/CapsuleBarWidget.js';
 import { buildConsumptionMarkdownReport, buildConsumptionXlsx, buildStepsXlsx } from '../src/core/reportExporter.js';
@@ -15,6 +17,52 @@ const turn = {id:'t', startedAt:{epochMilliseconds:1000}, completedAt:3500, runA
 const projection = {thread:{id:'A'}, providerTurns:[turn], attempts:[{id:'a',runId:'r'}],
   messages:[{runId:'r',role:'assistant',createdAt:1500,text:'test'}]};
 const snapshot = {threadId:'A',environmentId:'local',projection};
+
+test('Live shows recorded effort, session model omits it and raw IDs retain their route',()=>{
+  const records=[{source:'codex',modelKey:'gpt-6.3-astra',effort:'high',createdAtMs:1000,
+    inputTokens:400,cacheReadTokens:600,outputTokens:100,thinkingTokens:40,isComplete:true}];
+  const render=(model,options)=>conversation({...snapshot,requests:{t:records},
+    projection:{...projection,runs:[{id:'r',modelSelection:{model,options}}]}});
+  const auto='auto/gpt-6.3-astra',opts=[{id:'reasoningEffort',value:'medium'}];
+  const active=render(auto,opts);
+  assert.equal(display(active.recentSteps[0]).text,'6.3-astra high');
+  assert.equal(display(active.recentSteps[0],true).text,auto+' high');
+  assert.equal(display(active).text,'6.3-astra');
+  assert.equal(display(active.recentSteps[0].modelSummary).text,'6.3-astra');
+  records[0]={...records[0],effort:undefined};
+  assert.equal(display(render(auto,[]).recentSteps[0]).text,'6.3-astra');
+  assert.equal(display(render(auto,opts).recentSteps[0]).text,'6.3-astra medium');
+  assert.equal(display(render('gpt-6.2-astra',opts).recentSteps[0]).text,'6.3-astra');
+});
+
+test('provider-specific names retain version, original spelling and known effort',()=>{
+  const agy = {source:'agy',modelKey:'MODEL_PLACEHOLDER_M559',responseModel:'gemini-4-helium',
+    modelDisplayName:'Gemini Helium (XHigh)',inputTokens:400,cacheReadTokens:600,outputTokens:100,
+    thinkingTokens:40,isComplete:true,createdAtMs:1000};
+  const native = conversation({...snapshot,requests:{t:[agy]}});
+  assert.equal(display(native.recentSteps[0]).text,'helium xhigh');
+  assert.equal(display(native.recentSteps[0],true).text,'gemini-4-helium xhigh');
+  assert.equal(display(native).text,'helium');
+  for(const [model,option,effort,short,name] of [
+    ['gemini-4-helium','thought_level','xhigh','helium','gemini-helium'],
+    ['gemini-4-neon','thought_level','high','neon','gemini-neon'],
+    ['claude-opus-4-6','effort','high','opus-4.6','claude-opus-4.6'],
+    ['claude-sonnet-4-6','reasoning_effort','medium','sonnet-4.6','claude-sonnet-4.6'],
+    ['codex/gpt-6.3-astra','reasoningEffort','high','6.3-astra','gpt-6.3-astra']]) {
+    const c=conversation({...snapshot,projection:{...projection,providerTurns:[{...turn,model}],
+      runs:[{id:'r',modelSelection:{model,options:[{id:option,value:effort}]}}]}});
+    assert.equal(display(c.recentSteps[0]).text,short+' '+effort);
+    assert.equal(display(c.recentSteps[0],true).text,model+' '+effort);
+    assert.equal(display(c).text,short);
+    assert.equal(modelParts(model).name,name);
+  }
+  for(const id of ['gpt-5.1-codex-max','gpt-6.3-astra-pro','custom/gpt-6.3-astra','qwen-max',
+    'claude-sonnet-4.6-20261201','gemini-4.5-flash-preview','gemini-5-helium'])
+    assert.equal(modelParts(id).name,id);
+  assert.equal(modelParts('anthropic/claude-opus-4-6').name,'claude-opus-4.6');
+  assert.equal(modelParts('google/gemini-4-neon').name,'gemini-neon');
+  assert.equal(modelParts('openai/gpt-6.3-astra').name,'gpt-6.3-astra');
+});
 
 test('only composer mounting is supported, including legacy settings', () => {
   for (const raw of ['sidebar','floating','dual',null]) assert.equal(normalizeWindowMountMode(raw,false),'composer');
@@ -126,6 +174,33 @@ const routed = {
   records:3, unpricedRecords:3, costSource:'unpriced', costUsd:0, cacheSavingsUsd:0,
   totals:{uncachedInputTokens:30000,cachedInputTokens:420000,cacheCreationTokens:0,outputTokens:3000,reasoningTokens:1200},
 };
+
+test('Usage merges only matching identities after pricing and preserves source totals in both modes',()=>{
+  const reported={...routed,provider:'other',model:'codex/gpt-6.3-astra',records:1,
+    totals:{uncachedInputTokens:50000,cachedInputTokens:0,outputTokens:1},
+    costUsd:0.25,costSource:'providerReported',unpricedRecords:0};
+  const buckets=[routed,reported,...['gemini-4-helium-xhigh','gemini-helium-high','gpt-6.2-astra']
+    .map(model=>({...reported,model}))];
+  const {consumption:c,modelBreakdown:m}=aggregate({buckets},today);
+  assert.deepEqual(m.map(r=>r.name),['gpt-6.3-astra','gemini-helium','gpt-6.2-astra']);
+  assert.equal(m[0].calls,4);
+  assert.equal(m[0].costUsd,0.778);
+  assert.equal(m[0].cacheHitPct,84);
+  assert.deepEqual(m[0].routes.map(r=>[r.id,r.calls,r.costUsd]),[[routed.model,3,0.528],[reported.model,1,0.25]]);
+  assert.equal(c.sourcesBreakdown.length,2);
+  assert.equal(c.trendSeries.find(s=>s.calls).models.length,3);
+  for(const modelDisplayMode of ['short','upstream']) {
+    const displaySettings={modelDisplayMode};
+    assert.deepEqual(mergeModelsByDisplayName(m,displaySettings).map(r=>r.displayText),m.map(r=>r.name));
+    const md=buildConsumptionMarkdownReport(c,m,{displaySettings});
+    const xlsx=Buffer.from(buildConsumptionXlsx(c,m,{displaySettings})).toString();
+    for(const report of [md,xlsx]) {
+      assert.match(report,/gpt-6\.3-astra/);
+      assert.match(report,/gemini-helium/);
+      assert.doesNotMatch(report,/(?:auto|codex)\/gpt-|gemini-4-helium/);
+    }
+  }
+});
 
 test('unpriced routed buckets match individual live requests across summaries and exports', () => {
   const live = estimate(routed.model, {...usage,inputTokens:150000,cachedInputTokens:140000,

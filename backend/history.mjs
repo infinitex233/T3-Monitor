@@ -1,3 +1,4 @@
+import { effortTier } from '../shared/model-identity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -90,6 +91,7 @@ export function claudeReader(session) {
     if (![u.input_tokens,cache,write,u.output_tokens].every(n=>Number.isSafeInteger(n)&&n>=0)) return;
     // Blocks of a single assistant message repeat usage. Keep its final counters.
     entries.set(id,{source:'claude',modelKey:model,createdAtMs:at,inputTokens:u.input_tokens+write,
+      effort:effortTier(event.message.output_config?.effort ?? event.message.effort ?? event.effort) || undefined,
       cacheReadTokens:cache,cacheCreationTokens:write,outputTokens:u.output_tokens,
       isComplete:true,measurementVersion:MEASUREMENT_VERSION,ttftSource:'unavailable',
       speedSampleEligible:false,speedReason:'missing_ttft'});

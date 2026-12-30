@@ -170,6 +170,16 @@ export function sortConsumptionModels(models, sortKey, sortDir, totalTokens = 0)
     .map((entry) => entry.item);
 }
 
+function modelSourceTitle(model) {
+  if (!model.routes?.length) return model.displayTitle;
+  return model.routes.map(route => {
+    const cost = isFullyUnpricedModel(route) ? '—'
+      : formatUsd(route.costUsd, {precise:route.costUsd < 0.01}) + (route.unpricedCalls ? ' + ?' : '');
+    const name = [route.provider, route.id].filter(Boolean).join(' · ');
+    return [name, t('cons.callsCount', {calls:route.calls}), formatTokensPrecise(route.totalTokens), cost].join('  ');
+  }).join('\n');
+}
+
 export const ConsumptionView = defineComponent({
   name: 'ConsumptionView',
   setup({ onCleanup }) {
@@ -689,6 +699,7 @@ export const ConsumptionView = defineComponent({
       const models = mergeModelsByDisplayName(slice.modelBreakdown || [], displaySettings, {
         preferLabelInShort: true,
       }).sort((a, b) => (b.totalTokens || 0) - (a.totalTokens || 0) || (b.calls || 0) - (a.calls || 0));
+      for (const model of models) model.displayTitle = modelSourceTitle(model);
 
       // 1. 同步用量概览矩阵（4 列核心指标 + Token 构成小字 + 底部 4 段比例条）
       patchText(dateSpanBadge, t('cons.scope')+' · '+dateSpan);

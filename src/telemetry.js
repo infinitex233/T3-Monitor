@@ -1,5 +1,6 @@
 import { speedMetric, summarizeSpeed, summarizeTtft, MEASUREMENT_VERSION } from '../trajectory-metrics.mjs';
 import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
+import { modelParts, requestNames, runEffort } from '../shared/model-identity.mjs';
 import { contextWindow } from './context.js';
 import { estimate, identify, priceUsageBucket } from './pricing.js';
 
@@ -64,14 +65,16 @@ export function validTurns(p) {
 const memo = new WeakMap();
 const forSpeed = r => r.decodeStartSec==null ? r :
   {...r,nativeTtftSec:r.decodeStartSec,outputTokens:r.decodeTokens??r.outputTokens};
-function requestSteps(turn, records, cascadeId, model) {
+function requestSteps(turn, records, cascadeId, model, selection) {
   const usage=turn.turnTokenUsage;
+  const selectedModel=selection?.model, selectedEffort=runEffort(selection);
   const running = turn.status==='running';
   // Reject stale/incomplete local files when T3 has final counters.
   const detailed = reconciles(records,usage);
   const cached = detailed && memo.get(records);
   if (cached && cached.turn === turn.id && cached.cascadeId === cascadeId &&
-      cached.status === turn.status && cached.model === model) return cached.rows;
+      cached.status === turn.status && cached.model === model &&
+      cached.selectedModel === selectedModel && cached.selectedEffort === selectedEffort) return cached.rows;
   const rows = (detailed ? records : [null]).map(native=>{
     const u = native ? {inputTokens:native.inputTokens+native.cacheReadTokens,cachedInputTokens:native.cacheReadTokens,
       cacheCreationTokens:native.cacheCreationTokens, outputTokens:native.outputTokens,
@@ -82,7 +85,7 @@ function requestSteps(turn, records, cascadeId, model) {
     const tokens = split(input,u?.cachedInputTokens,count(u?.outputTokens),u?.reasoningTokens);
     const raw = native?.responseModel || native?.modelKey || model;
     const identity = identify(raw,start,native?.source==='agy' ? native : undefined);
-    const {price,...labels} = identity;
+    const labels = requestNames(identity,native,model,selectedModel,selectedEffort);
     const metric = native && speedMetric(forSpeed(native));
     const ttft = native?.ttftSource==='unavailable' ? null : native?.nativeTtftSec;
     const ttftSec = native?.measurementVersion===MEASUREMENT_VERSION && native.isComplete &&
@@ -100,7 +103,7 @@ function requestSteps(turn, records, cascadeId, model) {
       cacheKnown:!input || Number.isFinite(u?.cachedInputTokens),
       cacheHitPct:pct(u?.cachedInputTokens,input),agentId:'main',isMain:true};
   });
-  if (detailed) memo.set(records, {turn:turn.id,cascadeId,status:turn.status,model,rows});
+  if (detailed) memo.set(records, {turn:turn.id,cascadeId,status:turn.status,model,selectedModel,selectedEffort,rows});
   return rows;
 }
 
@@ -127,11 +130,13 @@ export function conversation({thread,threadId,projection,context,requests={}}, n
   if (p && history?.length && (before ? before===turns[0]?.id : !turns.length))
     turns.unshift({id:'$history',status:'completed'});
   const steps=[],samples=[];
+  const selections=new Map(p?.runs?.map(r=>[r.id,r.modelSelection]));
+  const byAttempt=new Map(p?.attempts?.map(a=>[a.id,selections.get(a.runId)]));
   let contextTurn, measuredTurn, reconciled;
   for (const turn of turns) {
     const models=turn.turnTokenUsage?.models;
     const model=models?.length>1 ? '—' : turn.model || models?.[0] || '—';
-    const rows=requestSteps(turn,requests[turn.id],cascadeId,model);
+    const rows=requestSteps(turn,requests[turn.id],cascadeId,model,byAttempt.get(turn.runAttemptId));
     if (!p.thread.activeProviderThreadId || turn.providerThreadId===p.thread.activeProviderThreadId) {
       if (turn.providerThreadId!==contextTurn?.providerThreadId) measuredTurn=undefined;
       contextTurn=turn;
@@ -171,6 +176,9 @@ export function conversation({thread,threadId,projection,context,requests={}}, n
     ...total,cascadeId,title:thread?.title || p?.thread.title || 'T3 Code',
     agentId:'main',isMain:true,isRunning,isMainRunning:isRunning,loading:!!cascadeId && !p,
     model:last?.modelLabel || thread?.modelSelection?.model,
+    activeBaseModelShort:last?.modelSummary.modelShort,
+    activeBaseModelLabel:last?.modelSummary.modelLabel,
+    activeModelUpstream:last?.modelUpstream,
     stepCount:p && (steps.length || !p.messages?.length) ? steps.length : undefined,
     recentSteps:steps,latestTokPerSec:isRunning && recent!==last ? null : last?.tokPerSec ?? null,
     lastKnownTokPerSec:isRunning ? recent?.tokPerSec ?? null : null,
@@ -242,7 +250,7 @@ export function combineUsage(results) {
 
 function collect(map, name, row) {
   if (!map.has(name)) map.set(name, { ...empty(), name, label: name, shortName: name, upstreamName: name });
-  add(map.get(name), row);
+  return add(map.get(name), row);
 }
 
 export function aggregate(summary, request) {
@@ -261,9 +269,16 @@ export function aggregate(summary, request) {
     slots.set(ms, slot);
     add(slot, row);
     add(account, row);
-    collect(models, b.model, row);
+    const {name} = modelParts(b.model);
+    const model = collect(models, name, row);
+    model.usageName = name;
+    // Keep the original provider/route breakdown only for the ranking tooltip.
+    const routes = (model.routes ??= new Map());
+    const key = JSON.stringify([b.provider,b.model]);
+    if (!routes.has(key)) routes.set(key,{...empty(),provider:b.provider,id:b.model});
+    add(routes.get(key),row);
     collect(sources, b.provider, row);
-    collect(slot.byModel, b.model, row);
+    collect(slot.byModel, name, row).usageName = name;
   }
   if (selectedRange.key === 'all') selectedRange.startMs = Math.min(selectedRange.endMs, ...slots.keys());
   const cursor = new Date(selectedRange.startMs);
@@ -286,7 +301,7 @@ export function aggregate(summary, request) {
   return {
     consumption: { selectedRange, account, trendSeries, sourcesBreakdown: [...sources.values()],
       trendStartMs: trendSeries[0]?.startMs, trendEndMs: trendSeries.at(-1)?.endMs },
-    modelBreakdown: [...models.values()],
+    modelBreakdown: [...models.values()].map(m=>({...m,routes:[...m.routes.values()]})),
   };
 }
 

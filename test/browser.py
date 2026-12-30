@@ -31,7 +31,7 @@ window.showSummary=(count=0,subs=0,modelKey='auto/gpt-6.3-astra')=>{
   const directory=new Map(Array.from({length:count},(_,i)=>['bg'+i,
     {cascadeId:'bg'+i,isRunning:true,runningSubagentCount:i===0?subs:0}]));
   const row=(offset,cache,out,ttft,seconds)=>({
-    source:'codex',modelKey,createdAtMs:now-offset,
+    source:'codex',modelKey,effort:'high',createdAtMs:now-offset,
     inputTokens: 10000 - cache, cacheReadTokens:cache,outputTokens:out,
     measurementVersion:MEASUREMENT_VERSION,isComplete:true,speedSampleEligible:true,
     totalDurationSec:ttft+seconds,nativeTtftSec:ttft,totalTokPerSec:out/seconds
@@ -53,11 +53,13 @@ window.showBreakdown=(input,localInput)=>{
 };
 const requestUsage=()=>usageRequest(telemetryStore.getState(),+new Date(2026,11,30,18,37,21,234));
 window.pendingUsage=()=>acceptUsage('test',requestUsage(),{isPending:true});
-window.showUsage=(costUsd=0.42,overrides={})=>{
+window.showUsage=(costUsd=0.42,overrides={},extra=[])=>{
   const req=requestUsage();
   const date=new Date(req.range.key==='24h' ? req.range.startMs+17*3600000 : req.range.endMs);
   if (req.range.key!=='24h') date.setMinutes(0,0,0);
-  acceptUsage('test',req,{data:{buckets:[{day:req.input.untilDay,hourStart:date.toISOString(),provider:'test',model:'Test model',records:4,costUsd,totals:{uncachedInputTokens:7000,cachedInputTokens:3000,outputTokens:1000},...overrides}]}});
+  const base={day:req.input.untilDay,hourStart:date.toISOString(),provider:'test',model:'Test model',
+    records:4,costUsd,totals:{uncachedInputTokens:7000,cachedInputTokens:3000,outputTokens:1000}};
+  acceptUsage('test',req,{data:{buckets:[overrides,...extra].map(row=>({...base,...row}))}});
 };
 telemetryStore.subscribe(s=>s.selectedTimeRange,()=>showUsage(),{immediate:false});
 </script></html>"""
@@ -198,6 +200,7 @@ with sync_playwright() as p:
     expect(values.nth(1)).to_have_text('3.0')
     expect(values.nth(2)).to_have_text('75%')
     expect(values.nth(3)).to_have_text('$0.078')
+    expect(panel.locator('.step-model-name:visible').first).to_have_text('6.3-astra high')
     shot('session-summary')
     # The table may grow on both sides, but the running label and composer controls
     # must not drag the open panel along when their widths change.
@@ -306,7 +309,18 @@ with sync_playwright() as p:
       unpricedRecords:4,totals:{uncachedInputTokens:40000,cachedInputTokens:560000,outputTokens:4000}})""")
     expect(cost).to_have_text('$0.70')
     expect(panel.locator('.cons-model-tr td').nth(3)).to_have_text('$0.70')
+    model_name=panel.locator('.cons-model-tr td').first
+    expect(model_name).to_have_text('gpt-6.3-astra')
+    assert 'auto/gpt-6.3-astra' in model_name.get_attribute('title')
     expect(peak).to_contain_text('604')
+    page.evaluate("""showUsage(1,{provider:'codex',model:'auto/gpt-6.3-astra'},
+      [{provider:'claudeAgent',model:'codex/gpt-6.3-astra',costUsd:0.25}])""")
+    expect(panel.locator('.cons-model-tr')).to_have_count(1)
+    expect(model_name).to_have_text('gpt-6.3-astra')
+    expect(cost).to_have_text('$1.25')
+    title=model_name.get_attribute('title')
+    assert 'auto/gpt-6.3-astra' in title and 'codex/gpt-6.3-astra' in title
+    assert '$1.00' in title and '$0.25' in title and '4 次' in title
     page.get_by_text('7天',exact=True).first.click()
     expect(peak).to_contain_text('12/30')
     page.get_by_text('自定义',exact=True).first.click()
@@ -317,6 +331,16 @@ with sync_playwright() as p:
     expect(peak).to_contain_text('12/30')
     page.get_by_text("偏好设置",exact=True).first.click()
     shot("settings")
+    page.get_by_text('简洁 (如 6.3-astra high)',exact=True).first.click()
+    page.get_by_text('原始 ID (如 auto/gpt-6.3-astra high)',exact=True).last.click()
+    page.wait_for_timeout(350)
+    page.get_by_text('实时监控',exact=True).first.click()
+    page.evaluate('showSummary()')
+    expect(panel.locator('.step-model-name:visible').first).to_have_text('auto/gpt-6.3-astra high')
+    usage_tab.click()
+    page.evaluate("showUsage(1,{model:'gemini-4-helium-xhigh'})")
+    expect(model_name).to_have_text('gemini-helium')
+    page.get_by_text('偏好设置',exact=True).first.click()
     assert '显示方式' not in panel.inner_text()
     assert all(label not in panel.inner_text() for label in ['概览指标','底栏指标','明细列'])
     expect(panel.locator('.settings-tab-stack > .panel')).to_have_count(2)
@@ -324,6 +348,7 @@ with sync_playwright() as p:
     page.get_by_text('English',exact=True).first.click()
     page.wait_for_timeout(300)
     assert 'Chat composer' not in panel.inner_text() and 'Settings' in panel.inner_text()
+    assert 'Raw ID (e.g. auto/gpt-6.3-astra high)' in panel.inner_text()
     assert all(label not in panel.inner_text() for label in ['Overview metrics','Footer metrics','Detail columns'])
     saved=page.evaluate("JSON.parse(localStorage.getItem('t3-monitor.preferences.v1'))")
     assert saved['language']=='en-US'

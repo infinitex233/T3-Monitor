@@ -2,6 +2,7 @@
 import { buildSlimStepFromAccounting } from './trajectory-sqlite-ledger.mjs';
 import { promptHistory } from './prompt.mjs';
 import { previousTiming } from './measurements.mjs';
+import { effortTier, modelParts } from '../shared/model-identity.mjs';
 import { MEASUREMENT_VERSION, MIN_MEAN_OUTPUT_TOKENS, MIN_SPEED_DURATION_SECONDS,
   measureDecodeSpeed, filterRelativeHeldBursts } from '../trajectory-metrics.mjs';
 
@@ -26,7 +27,7 @@ export function codexReader() {
   const turns = new Map(), seen = new Set();
   const prompt=promptHistory();
   function read(line) {
-    if (!/token_usage_record|task_started|item_completed|task_complete|turn_aborted|thread_rolled_back|session_meta|world_state|response_item|compacted/.test(line.slice(0,180))) return;
+    if (!/turn_context|token_usage_record|task_started|item_completed|task_complete|turn_aborted|thread_rolled_back|session_meta|world_state|response_item|compacted/.test(line.slice(0,180))) return;
     let event;
     try { event = JSON.parse(line); } catch { return; }
     const {payload:p} = event;
@@ -45,6 +46,11 @@ export function codexReader() {
     }
     const turn = turns.get(p.turn_id);
     if (!turn) return;
+    if (event.type === 'turn_context') {
+      turn.model = p.model && modelParts(p.model).name;
+      turn.effort = effortTier(p.effort ?? p.reasoning_effort);
+      return;
+    }
     if (p.type === 'item_completed') {
       // Codex reports the first observed stream item separately from completion.
       // A tool-only request has no observable decode start.
@@ -68,6 +74,8 @@ export function codexReader() {
       // A file edit can finish before the corresponding usage record arrives.
       // Tool completion bounds the fallback timer, never the actual API start.
       turn.rows.push({source:'codex',modelKey:p.model,createdAtMs:turn.boundary,first:turn.first,end:at,
+        effort:effortTier(p.effort ?? p.reasoning_effort) ||
+          (turn.effort && turn.model === modelParts(p.model).name ? turn.effort : undefined),
         earliest:turn.previousEnd,visible:turn.visible,
         contextBreakdown:prompt.snapshot(input),
         inputTokens:input-cache,cacheReadTokens:cache,cacheCreationTokens:u.cache_write_input_tokens,

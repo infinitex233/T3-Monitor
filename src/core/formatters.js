@@ -558,7 +558,7 @@ const SHORT_ABBREV_EFFORT_TAIL_RE = /-(?:h|l|m|xh)$/i;
 const SHORT_EFFORT_SUFFIX_FORMAT_RE =
   /^(.+?)-(xhigh|extra[-_]?high|extra[-_]?low|extra|high|medium|low|minimal|xlow|max|thinking)$/;
 
-const PROPER_NAME_EFFORT_LIKE_RE = /^qwen\d*(?:\.\d+)?-max$/i;
+const PROPER_NAME_EFFORT_LIKE_RE = /^(?:qwen\d*(?:\.\d+)?|(?:gpt-)?\d+(?:\.\d+)?-codex)-max$/i;
 
 const KNOWN_MODEL_IDENTITY_STEM_RE =
   /(?:^|[-_\s(])(argon|carbon|neon|hydrogen|helium|helix|opus|sonnet|haiku|fable|mythos|nano-banana|flash|pro|gpt|o[134])(?:$|[-_\s.)])/i;
@@ -982,7 +982,7 @@ export function resolveModelDisplayInfo(target, settings = {}, options = {}) {
       : cleanRawBase;
   const isAggregateTarget =
     Array.isArray(target.upstreamModels) || typeof target.calls === 'number';
-  const singleStepResponseHints = isAggregateTarget
+  const singleStepResponseHints = isAggregateTarget || target.isModelSummary
     ? []
     : [responseText, upstreamText].filter((s) => s && !s.includes(' / '));
   const baseText = showUpstream
@@ -1037,7 +1037,11 @@ export function mergeModelsByDisplayName(models = [], settings = {}, options = {
 
   for (const m of models) {
     if (!m || typeof m !== 'object') continue;
-    const disp = resolveModelDisplayInfo(m, settings, options);
+    // Usage already groups priced rows by model identity. Live preferences
+    // must never rename or regroup those rows in charts or exported reports.
+    const disp = m.usageName
+      ? { text:m.usageName, title:m.usageName }
+      : resolveModelDisplayInfo(m, settings, options);
     const key = String(disp.text || options?.fallback || '—').trim() || '—';
 
     const calls = Math.max(0, Number(m.calls || 0));

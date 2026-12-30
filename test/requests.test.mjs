@@ -33,6 +33,18 @@ function reader() {
 const view=(rows,turn=provider,context)=>conversation({threadId:'A',requests:{t:rows},context,
   projection:{thread:{id:'A'},providerTurns:[turn]}},start+10000);
 
+test('effort follows the same turn and model and never leaks arbitrary context',()=>{
+  const {send,record,rows}=reader();
+  send(9300,{model:'gpt-6.3-astra',effort:'Extra High',instructions:'private'},'turn_context');
+  record(9500,'second',usage);
+  send(9600,{model:'gpt-6.2-astra',effort:'high'},'turn_context');
+  record(9700,'third',usage);
+  send(9800,{model:provider.model,effort:'private'},'turn_context');
+  record(9900,'fourth',usage);
+  assert.deepEqual(rows().map(r=>r.effort),[undefined,'xhigh',undefined,undefined]);
+  assert.ok(!JSON.stringify(rows()).includes('private'));
+});
+
 function event(ms,kind,attrs={},id=session) {
   const fields={'event.name':kind==='request'?'codex.api_request':'codex.sse_event',
     'event.kind':kind,'event.timestamp':new Date(start+ms).toISOString(),'conversation.id':id,...attrs};

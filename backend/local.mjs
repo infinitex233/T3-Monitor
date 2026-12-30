@@ -167,7 +167,7 @@ export function collector(output = local,store=measurements()) {
       }
       for (const [tid,turns] of groups) {
         const key = hash(tid);
-        const signature = hash(JSON.stringify([8,turns,turns.map(t=>[stamps.get(t.session),
+        const signature = hash(JSON.stringify([9,turns,turns.map(t=>[stamps.get(t.session),
           t.session && versions.get(hash(t.session))])]));
         const prev = last.get(key);
         if (prev && prev.signature===signature) {

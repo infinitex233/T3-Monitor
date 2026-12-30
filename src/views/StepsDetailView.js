@@ -45,6 +45,7 @@ import { DEFAULT_STEP_COLUMN_KEYS, sortStepsByColumn } from '../registries/stepC
 
 function getStepModelGroupKey(step) {
   if (!step || typeof step !== 'object') return t('fmt.unknownModel');
+  if (step.modelSummary) return step.modelSummary.modelLabel;
   const rawLabel = String(step.baseModelLabel || step.modelLabel || step.label || '').trim();
   if (rawLabel) {
     const canonical = getCanonicalBaseModelLabel(rawLabel, '');
@@ -706,7 +707,7 @@ export const StepsDetailView = defineComponent({
         for (const st of steps) {
           const gk = getStepModelGroupKey(st);
           if (!stepModelOptionMap.has(gk)) {
-            const disp = resolveModelDisplayInfo(st, displaySettings, { fallback: gk });
+            const disp = resolveModelDisplayInfo(st.modelSummary || st, displaySettings, { fallback: gk });
             stepModelOptionMap.set(gk, {
               label: disp.baseText || disp.text || gk,
               calls: 0,

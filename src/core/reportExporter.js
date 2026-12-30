@@ -243,7 +243,7 @@ function summarizeStepsForExport(list, displaySettings) {
       anomTotal += ac;
     }
 
-    const mInfo = resolveModelDisplayInfo(st, displaySettings);
+    const mInfo = resolveModelDisplayInfo(st.modelSummary || st, displaySettings);
     const mKey = mInfo.text || 'Unknown';
     let mAcc = byModel.get(mKey);
     if (!mAcc) {
