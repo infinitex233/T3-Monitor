@@ -83,6 +83,14 @@ with sync_playwright() as p:
         JSON.stringify({overviewMetrics:['context_usage','session_tokens'],
           topbarCapsuleSlots:['cost'],stepTableColumns:['step','duration']}))""")
     page.goto("http://localhost/")
+    # Exercise the installed frontend's font when available, without depending on its hash.
+    inter=next((dist/'assets').glob('inter-latin-wght-normal-*.woff2'),None)
+    if inter:
+        page.add_style_tag(content='@font-face{font-family:InterTest; font-weight:100 900; src:url("/assets/'+inter.name+'")}')
+    page.add_style_tag(content="""
+        .footer { --font-sans: InterTest, "Segoe UI", sans-serif }
+        [data-model] { font: 500 14px var(--font-sans) }
+    """)
     cap=page.locator(".wm-capsule-btn")
     panel=page.locator(".wm-popover-panel")
     cap.wait_for()
@@ -93,6 +101,47 @@ with sync_playwright() as p:
     print(cap.inner_text())
     slots=cap.locator('.wm-cap-slot:visible')
     assert slots.count()==4, cap.inner_text()
+    page.evaluate("document.fonts.ready")
+    if inter:
+        assert page.evaluate("document.fonts.check('500 13px InterTest')")
+    def family(el):
+        return el.evaluate("el=>getComputedStyle(el).fontFamily")
+    slot.evaluate("el=>el.style.setProperty('--font-sans','initial')")
+    assert family(cap)==family(slot)
+    slot.evaluate("el=>el.style.removeProperty('--font-sans')")
+    labels=slot.locator('.wm-multi-label:visible,.wm-slot-text:visible')
+    assert labels.count()==5
+    model_family=family(page.locator('[data-model]'))
+    for label in labels.all():
+        assert family(label)==model_family
+        expect(label).to_have_css('font-size','13px')
+        expect(label).to_have_css('font-weight','500')
+        expect(label).to_have_css('letter-spacing','normal')
+        expect(label).to_have_css('font-variant-numeric','tabular-nums')
+    expect(cap).to_have_css('height','26px')
+    expect(cap.locator('.wm-ring-svg')).to_have_css('width','15px')
+    expect(cap.locator('.wm-sep:visible').first).to_have_css('height','12px')
+    # Measure long labels in a hidden copy of the widget, including rolling digits.
+    assert cap.evaluate("""async btn=>{
+      const {patchCapsuleOdometerText}=await import('/monitor/src/components/widgets/CapsuleBarWidget.js');
+      const probe=btn.cloneNode(true);
+      probe.style.cssText='position:absolute;visibility:hidden';
+      btn.after(probe);
+      const width=btn.offsetWidth;
+      try {
+        const values=['123.4 t/s','100.0s','99.9%','100%'];
+        const texts=[...probe.querySelectorAll('.wm-cap-slot:not([hidden]) .wm-slot-text')];
+        if(texts.length!==values.length) return false;
+        for(const modernUi of [false,true]){
+          for(const [i,text] of texts.entries()){
+            patchCapsuleOdometerText(text,values[i],{modernUi,animate:false});
+            if(text.scrollWidth>text.clientWidth || text.parentElement.scrollWidth>text.parentElement.clientWidth) return false;
+          }
+          if(probe.offsetWidth!==width) return false;
+        }
+        return true;
+      } finally {probe.remove()}
+    }""")
     height=page.locator('.footer').bounding_box()['height']
     page.set_viewport_size({"width":330,"height":840})
     expect(slots).not_to_have_count(4)

@@ -1082,11 +1082,6 @@ html[data-standalone="true"][data-modern-ui="true"] .app-shell {
   height: 6.5px;
 }
 
-:host([data-modern-ui="true"]) .wm-sep,
-[data-modern-ui="true"] .wm-sep {
-  height: 10px;
-}
-
 [data-modern-ui="true"].wm-popover-panel.is-above,
 [data-modern-ui="true"].wm-hover-tip.is-above,
 [data-modern-ui="true"].wm-multi-panel.is-above,

@@ -1538,7 +1538,6 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
 
 :host(.wm-capsule-host[data-ui-theme="liquid-glass"]) .wm-sep,
 [data-ui-theme="liquid-glass"] .wm-sep {
-  height: 10px;
   background: var(--lg-divider);
 }
 
