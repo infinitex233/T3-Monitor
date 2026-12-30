@@ -1,7 +1,7 @@
 import { speedMetric, summarizeSpeed, summarizeTtft, MEASUREMENT_VERSION } from '../trajectory-metrics.mjs';
 import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
 import { contextWindow } from './context.js';
-import { estimate, identify } from './pricing.js';
+import { estimate, identify, priceUsageBucket } from './pricing.js';
 
 // T3 provider turns and context snapshots have different scopes. A context
 // snapshot describes a single prompt and must never enter the usage ledger.
@@ -251,12 +251,12 @@ export function aggregate(summary, request) {
   const models = new Map(), sources = new Map(), slots = new Map();
   const account = empty();
   for (const b of summary.buckets) {
+    const ms = Date.parse(hourly && b.hourStart || b.day + 'T00:00:00');
+    if (!Number.isFinite(ms)) continue;
     const t = b.totals;
     const input = count(t.uncachedInputTokens) + count(t.cachedInputTokens) + count(t.cacheCreationTokens);
     const row = { ...split(input, t.cachedInputTokens, count(t.outputTokens), t.reasoningTokens),
-      calls: b.records, unpricedCalls: b.unpricedRecords, costUsd: b.costUsd, savedCostUsd: b.cacheSavingsUsd };
-    const ms = Date.parse(hourly && b.hourStart || b.day + 'T00:00:00');
-    if (!Number.isFinite(ms)) continue;
+      calls: b.records, ...priceUsageBucket(b, time(b.hourStart) || ms) };
     const slot = slots.get(ms) || {...empty(), byModel: new Map()};
     slots.set(ms, slot);
     add(slot, row);

@@ -53,11 +53,11 @@ window.showBreakdown=(input,localInput)=>{
 };
 const requestUsage=()=>usageRequest(telemetryStore.getState(),+new Date(2026,11,30,18,37,21,234));
 window.pendingUsage=()=>acceptUsage('test',requestUsage(),{isPending:true});
-window.showUsage=(costUsd=0.42)=>{
+window.showUsage=(costUsd=0.42,overrides={})=>{
   const req=requestUsage();
   const date=new Date(req.range.key==='24h' ? req.range.startMs+17*3600000 : req.range.endMs);
   if (req.range.key!=='24h') date.setMinutes(0,0,0);
-  acceptUsage('test',req,{data:{buckets:[{day:req.input.untilDay,hourStart:date.toISOString(),provider:'test',model:'Test model',records:4,costUsd,totals:{uncachedInputTokens:7000,cachedInputTokens:3000,outputTokens:1000}}]}});
+  acceptUsage('test',req,{data:{buckets:[{day:req.input.untilDay,hourStart:date.toISOString(),provider:'test',model:'Test model',records:4,costUsd,totals:{uncachedInputTokens:7000,cachedInputTokens:3000,outputTokens:1000},...overrides}]}});
 };
 telemetryStore.subscribe(s=>s.selectedTimeRange,()=>showUsage(),{immediate:false});
 </script></html>"""
@@ -302,6 +302,11 @@ with sync_playwright() as p:
     expect(peak).to_contain_text('11.0k')
     shot("usage-24h")
     assert panel.locator('.trend-line:visible').first.evaluate('el=>el.getBBox().height')>0
+    page.evaluate("""showUsage(0,{provider:'codex',model:'auto/gpt-6.3-astra',costSource:'unpriced',
+      unpricedRecords:4,totals:{uncachedInputTokens:40000,cachedInputTokens:560000,outputTokens:4000}})""")
+    expect(cost).to_have_text('$0.70')
+    expect(panel.locator('.cons-model-tr td').nth(3)).to_have_text('$0.70')
+    expect(peak).to_contain_text('604')
     page.get_by_text('7天',exact=True).first.click()
     expect(peak).to_contain_text('12/30')
     page.get_by_text('自定义',exact=True).first.click()

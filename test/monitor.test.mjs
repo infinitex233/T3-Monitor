@@ -121,6 +121,52 @@ test('provider buckets reconcile with model and time-series totals and exports',
   assert.deepEqual([...buildConsumptionXlsx(c,m).slice(0,2)],[80,75]);
 });
 
+const routed = {
+  day:today.input.sinceDay, hourStart:today.input.sinceTime, provider:'codex', model:'auto/gpt-6.3-astra',
+  records:3, unpricedRecords:3, costSource:'unpriced', costUsd:0, cacheSavingsUsd:0,
+  totals:{uncachedInputTokens:30000,cachedInputTokens:420000,cacheCreationTokens:0,outputTokens:3000,reasoningTokens:1200},
+};
+
+test('unpriced routed buckets match individual live requests across summaries and exports', () => {
+  const live = estimate(routed.model, {...usage,inputTokens:150000,cachedInputTokens:140000,
+    outputTokens:1000,reasoningTokens:400},now,true);
+  for (const selectedTimeRange of ['today','24h','7d','all','custom']) {
+    const req = usageRequest({selectedTimeRange,customStartMs:now-3600000,customEndMs:now},now);
+    const bucket = {...routed,hourStart:req.input.sinceTime};
+    const {consumption:c,modelBreakdown} = aggregate({buckets:[bucket]},req);
+    const slot = c.trendSeries.find(s=>s.calls);
+    for (const row of [c.account,modelBreakdown[0],c.sourcesBreakdown[0],slot,slot.models[0]]) {
+      assert.equal(row.calls,3);
+      assert.equal(row.totalTokens,453000);
+      assert.equal(row.unpricedCalls,0);
+      assert.ok(Math.abs(row.costUsd-3*live.costUsd)<1e-9);
+      assert.equal(row.savedCostUsd,3.192);
+    }
+    assert.equal(c.account.costUsd,0.528);
+    assert.match(buildConsumptionMarkdownReport(c,modelBreakdown),/\$0\.53/);
+    assert.match(Buffer.from(buildConsumptionXlsx(c,modelBreakdown)).toString(),/<v>0\.528<\/v>/);
+    assert.equal(bucket.costUsd,0);
+  }
+});
+
+test('only fully unpriced, supported usage is estimated and single requests retain context tiers', () => {
+  const account = (...buckets)=>aggregate({buckets},today).consumption.account;
+  const single = {...routed,model:'codex/gpt-6.3-astra',records:1,unpricedRecords:1};
+  assert.ok(Math.abs(account(single).costUsd-0.996)<1e-9);
+  const paid = {...routed,costSource:'providerReported',unpricedRecords:0,costUsd:0.75,cacheSavingsUsd:0.25};
+  const mixed = {...routed,costSource:'modelPriced',unpricedRecords:1,costUsd:0.5};
+  assert.equal(account({...paid,costUsd:0}).costUsd,0);
+  const sum = account(routed,paid,mixed);
+  assert.equal(sum.calls,9);
+  assert.equal(sum.costUsd,1.778);
+  assert.equal(sum.unpricedCalls,1);
+  assert.equal(sum.savedCostUsd,3.442);
+  for (const invalid of [{model:'auto/unlisted'},{model:'custom/gpt-6.3-astra'},
+    {totals:{...routed.totals,cacheCreationTokens:1}},{totals:{...routed.totals,cachedInputTokens:undefined}}]) {
+    assert.equal(account({...routed,...invalid}).unpricedCalls,3);
+  }
+});
+
 test('thread selection follows the host and ignores stale cross-environment usage', () => {
   const directory=threadDirectory([{id:'A',status:'idle'},{id:'B',status:'running'},
     {id:'C',archivedAt:'2026-01-01'}]);
