@@ -147,17 +147,27 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   fs.writeFileSync(path.join(dir,'usage-scan-cache-v1.json'),JSON.stringify({
     models:['test'],sessions:['cc'],files:{'cc.jsonl':entry}}));
   verifyClaude();
-  db.exec(`INSERT INTO orchestration_v2_projection_threads VALUES('child',NULL,NULL,'other',
-    '{"lineage":{"relationshipToParent":"subagent","parentThreadId":"a"}}');
+  db.exec(`ALTER TABLE orchestration_v2_projection_runs ADD COLUMN payload_json;
+    INSERT INTO orchestration_v2_projection_runs VALUES ('review','completed',
+      '{"ordinal":2,"delegatedTaskId":"again","modelSelection":{"model":"auto/gpt-6.3-astra","options":[{"id":"private","value":"hidden"},{"id":"reasoningEffort","value":"high"}]}}');
+    INSERT INTO orchestration_v2_projection_run_attempts VALUES ('try-review','review');
+    INSERT INTO orchestration_v2_projection_threads VALUES('child',NULL,NULL,'other',
+    '{"activeProviderThreadId":"pt-new","lineage":{"relationshipToParent":"subagent","parentThreadId":"a"}}');
     INSERT INTO orchestration_v2_projection_provider_threads VALUES ('ptx','other','{}');
     INSERT INTO orchestration_v2_projection_provider_turns VALUES ('child','v5','completed','2026-12-01T00:00:25Z','2026-12-01T00:00:35Z',
-      '{"tokenUsage":{"usedTokens":222,"private":"hidden"},"turnTokenUsage":{"usageStatus":"complete","inputTokens":100,"outputTokens":85,"private":"hidden"}}','ptx','next')`);
+      '{"model":"gpt-6.3-astra","tokenUsage":{"usedTokens":222,"maxTokens":1000,"private":"hidden"},"turnTokenUsage":{"usageStatus":"complete","inputTokens":100,"outputTokens":85,"private":"hidden"}}','ptx','try-review')`);
   assert.equal(update().failed,0);
   assert.equal(read('index').child.child,true);
   assert.equal(read('index').child.native,false);
   const cold=read(hash('child'));
   assert.equal(cold.$turns[0].tokenUsage.usedTokens,222);
   assert.equal(cold.$turns[0].turnTokenUsage.inputTokens,100);
+  assert.equal(cold.$turns[0].delegatedTaskId,'again');
+  assert.equal(cold.$turns[0].providerThreadId,'ptx');
+  const restored=conversation({threadId:'child',requests:cold});
+  assert.equal(restored.contextUsedPct,null);
+  assert.equal(restored.recentSteps[0].modelShort,'6.3-astra high');
+  assert.equal(restored.recentSteps[0].modelUpstream,'auto/gpt-6.3-astra');
   assert.ok(!JSON.stringify(cold).includes('hidden'));
   db.exec("UPDATE orchestration_v2_projection_threads SET archived_at='now'");
   update();

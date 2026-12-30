@@ -6,6 +6,8 @@ Session Summary always shows Speed, TTFT, Cache and Cost. Speed uses the AGY med
 
 Live groups direct subagents under their parent and shows each agent's step count. The detail table combines requests in time order. Select an agent badge to filter the rows. Reusing a child thread counts its history once. Each agent keeps its own context window.
 
+When a child finishes, Live keeps its confirmed turns until the local snapshot catches up. Partial host updates are matched by turn ID. Rollbacks remove linked turns, and missing records leave the full session cost unknown. The Usage tab clears cached results and disables export if any part of a requested range requires access.
+
 ## Windows setup
 
 Use a recent Node.js release with built-in SQLite and Zstandard support. From the repository directory run
@@ -38,7 +40,7 @@ The build discovers the installed ChatView and checks its structure. It has no v
 
 ## Privacy and tests
 
-The collector binds only to **127.0.0.1:43187**. It accepts OTLP JSON on a per-installation path, rejects browser origins and discards event bodies and unrelated attributes. Timing records contain hashed session keys, timestamps and counts. Local snapshots in **dist/monitor/local** contain turn and thread identifiers, model labels and numeric measurements. Keep the database, receiver path, **dist** and **.work** private. Do not publish the built folder as a public site.
+The collector binds only to **127.0.0.1:43187**. It accepts OTLP JSON on a per-installation path, rejects browser origins and discards event bodies and unrelated attributes. Timing records contain hashed session keys, timestamps and counts. Local snapshots in **dist/monitor/local** contain T3 thread, turn, run and task identifiers, model labels, recorded effort and numeric measurements. Keep the database, receiver path, **dist** and **.work** private. Do not publish the built folder as a public site.
 
     npm test
     python test/browser.py

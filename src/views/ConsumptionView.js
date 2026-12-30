@@ -313,6 +313,7 @@ export const ConsumptionView = defineComponent({
     const overviewSegBar = createFourSegmentBar();
     function getExportTelemetry() {
       const { telemetry, selectedTimeRange, customStartMs, customEndMs } = telemetryStore.getState();
+      if (telemetry?.usageState!=='ready') return null;
       return matchesConsumptionRange(
         telemetry?.consumption?.selectedRange, selectedTimeRange, customStartMs, customEndMs
       ) ? telemetry : null;

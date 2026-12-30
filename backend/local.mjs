@@ -12,6 +12,7 @@ import { measurements, hash } from './measurements.mjs';
 import { agyRequest, codexReader } from './requests.mjs';
 import { importedThreads, claudeFiles, claudeReader, claudeRows, codexPath, usageArchive, matchesHostUsage } from './history.mjs';
 import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
+import { runEffort } from '../shared/model-identity.mjs';
 
 const home = os.homedir();
 const user = process.env.T3_USERDATA_DIR || path.join(home,'.t3/userdata');
@@ -59,12 +60,18 @@ function readLog(file, factory, readers) {
   return state;
 }
 
-const query = hasLineage => `SELECT t.thread_id tid, t.provider_turn_id id, t.status state, t.started_at start,
+const query = (hasLineage,hasRuns) => `SELECT t.thread_id tid, t.provider_turn_id id, t.status state, t.started_at start,
  t.completed_at finish, p.driver, coalesce(json_extract(t.payload_json,'$.nativeThreadRef.nativeId'),
  json_extract(p.payload_json,'$.nativeThreadRef.nativeId')) session,
  json_extract(t.payload_json,'$.nativeTurnRef.nativeId') turn,
  json_extract(t.payload_json,'$.turnTokenUsage') usage,
  json_extract(t.payload_json,'$.model') model,
+ t.provider_thread_id providerThreadId, t.run_attempt_id attemptId, a.run_id runId,
+ ${hasLineage ? "json_extract(h.payload_json,'$.activeProviderThreadId')" : 'NULL'} activeProviderThreadId,
+ ${hasRuns ? `json_extract(r.payload_json,'$.delegatedTaskId') taskId,
+   json_extract(r.payload_json,'$.ordinal') runOrdinal,
+   json_extract(r.payload_json,'$.modelSelection.model') selectedModel,
+   json_extract(r.payload_json,'$.modelSelection.options') runOptions,` : ''}
  ${hasLineage ? `CASE WHEN json_extract(h.payload_json,'$.lineage.relationshipToParent')='subagent'
    AND coalesce(json_extract(h.payload_json,'$.lineage.sideChat'),0)=0
    THEN coalesce(json_extract(t.payload_json,'$.tokenUsage'),'{}') END` : 'NULL'} childContext,
@@ -105,11 +112,16 @@ function childTurns(turns) {
     }
     return result;
   };
-  return turns.filter(t=>!t.imported).map(t=>{
+  return turns.filter(t=>!t.imported).map((t,i)=>{
     const usage=JSON.parse(t.usage || '{}');
     const models=Array.isArray(usage?.models) ? usage.models : [];
     const model=models.length>1?'—':t.model || models[0];
+    // These are T3 projection IDs, never native provider/session references.
+    const selectedModel=typeof t.selectedModel==='string' ? t.selectedModel : undefined;
     return {id:t.id,startedAt:t.start,completedAt:t.finish,status:t.state,
+      providerThreadId:t.providerThreadId,activeProviderThreadId:i===0 ? t.activeProviderThreadId : undefined,
+      runAttemptId:t.attemptId,runId:t.runId,delegatedTaskId:t.taskId ?? undefined,
+      runOrdinal:t.runOrdinal,selectedModel,effort:t.effort,
       model:typeof model==='string' ? model : undefined,
       tokenUsage:counters(JSON.parse(t.childContext || '{}')),
       turnTokenUsage:{...counters(usage),usageStatus:usage?.usageStatus==='complete'?'complete':'partial'}};
@@ -138,9 +150,16 @@ export function collector(output = local,store=measurements()) {
     try {
       // Even an excluded attempt closes the preceding transcript window.
       // Repeated references to the same native turn share its end boundary.
-      const hasLineage=database.prepare('PRAGMA table_info(orchestration_v2_projection_threads)')
+      const hasPayload=table=>database.prepare('PRAGMA table_info(orchestration_v2_projection_'+table+')')
         .all().some(column=>column.name==='payload_json');
-      const raw=database.prepare(query(hasLineage)).all(),nextClaude=new Map();
+      const raw=database.prepare(query(hasPayload('threads'),hasPayload('runs'))).all(),nextClaude=new Map();
+      for (const row of raw) {
+        if (row.childContext!=null && row.runOptions) {
+          try { row.effort=runEffort({options:JSON.parse(row.runOptions)}) || undefined; }
+          catch { /* A malformed option is not a measurement. */ }
+        }
+        delete row.runOptions;
+      }
       for (let i=raw.length-1;i>=0;i--) {
         const r=raw[i];
         if (r.driver!=='claudeAgent' || !r.session) continue;

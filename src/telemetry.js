@@ -41,15 +41,33 @@ function activity(thread, projection, start) {
     detail:thread?.modelSelection?.model,signature:actionKey+':'+start};
 }
 
-export function validTurns(p) {
+export function validTurns(p, agent, coverage) {
   const rolled = new Set(p?.runs?.filter(r => r.status === 'rolled_back').map(r => r.id));
   const runs = new Map(p?.attempts?.map(a => [a.id, a.runId]));
+  const linked = agent?.excludedTasks && new Map(p?.runs?.map(r=>[r.id,r]));
   const seen = new Set();
   const sessions=new Map(Array.isArray(p?.providerThreads) ?
     p.providerThreads.map(t=>[t.id,t.nativeThreadRef?.nativeId]) : []);
   const turns=(p?.providerTurns || []).filter(turn=>{
-    if (turn.promptDropped || rolled.has(runs.get(turn.runAttemptId)) ||
-        turn.turnTokenUsage?.localCommand || seen.has(turn.id)) return false;
+    const runId=runs.get(turn.runAttemptId) ?? turn.runId;
+    if (seen.has(turn.id)) return false;
+    if (turn.promptDropped || rolled.has(runId) || turn.turnTokenUsage?.localCommand) {
+      coverage?.removed.add(turn.id);
+      return false;
+    }
+    if (linked) {
+      const run=linked.get(runId);
+      const taskId=run?.delegatedTaskId ?? turn.delegatedTaskId;
+      if (!taskId && (run?.ordinal ?? turn.runOrdinal)!==1) {
+        // A legacy snapshot cannot tell which of several delegations owns it.
+        if (coverage) coverage.uncertain=true;
+        return false;
+      }
+      if (taskId ? agent.excludedTasks.has(taskId) : agent.initialTaskRolledBack) {
+        coverage?.removed.add(turn.id);
+        return false;
+      }
+    }
     seen.add(turn.id);
     return true;
   });
@@ -60,6 +78,57 @@ export function validTurns(p) {
   });
 }
 
+// The host can page in only a suffix. Join by T3 turn ID before applying the
+// host's exclusions so a stale local row cannot resurrect a discarded turn.
+function childProjection(id,host,local) {
+  if (!local?.length) return host;
+  const thread={id,activeProviderThreadId:local[0].activeProviderThreadId,...host?.thread};
+  if (!host) return {thread,providerTurns:local};
+  const rollback=host.runs?.some(r=>r.status==='rolled_back');
+  const known=new Map(local.map(t=>[t.id,t]));
+  const merged=new Map();
+  for (const t of local) {
+    // Older snapshots lack run identity. Never guess across a rollback.
+    if (!rollback || t.runId || host.attempts?.some(a=>a.id===t.runAttemptId)) merged.set(t.id,t);
+  }
+  for (const t of host.providerTurns || []) {
+    const prior=known.get(t.id);
+    merged.set(t.id,prior ? {...prior,...t,tokenUsage:t.tokenUsage ?? prior.tokenUsage,
+      turnTokenUsage:t.turnTokenUsage ?? prior.turnTokenUsage} : t);
+  }
+  return {...host,thread,providerTurns:[...merged.values()].sort((a,b)=>time(a.startedAt)-time(b.startedAt))};
+}
+
+// Only retire a live subscription when the collector can reproduce the host's
+// final accounting, including removals. A matching number of turns is insufficient.
+export function childSnapshotReady(host,local,agent) {
+  if (!local?.length || local.some(t=>t.status==='running')) return false;
+  if (agent?.excludedTasks && local.some(t=>!t.delegatedTaskId && t.runOrdinal!==1)) return false;
+  if (!host) return true;
+  if (host.thread?.activeProviderThreadId && host.thread.activeProviderThreadId!==local[0].activeProviderThreadId) return false;
+  const turns=validTurns(childProjection(host.thread.id,host,local),agent);
+  const coldTurns=validTurns({providerTurns:local},agent);
+  const byId=new Map(coldTurns.map(t=>[t.id,t]));
+  if (turns.length!==byId.size) return false;
+  const runs=new Map(host.runs?.map(r=>[r.id,r.modelSelection]));
+  const attempts=new Map(host.attempts?.map(a=>[a.id,a.runId]));
+  return turns.every(t=>{
+    const cold=byId.get(t.id);
+    if (!cold || (t.status && cold.status!==t.status)) return false;
+    const models=t.turnTokenUsage?.models;
+    const model=models?.length>1 ? '—' : t.model || models?.[0];
+    const selected=runs.get(attempts.get(t.runAttemptId) ?? t.runId);
+    const effort=runEffort(selected);
+    if ((model && cold.model!==model) || (selected?.model && selected.model!==cold.selectedModel) ||
+        (effort && effort!==cold.effort) || (t.providerThreadId && t.providerThreadId!==cold.providerThreadId)) return false;
+    if (['usedTokens','maxTokens','inputTokens','cachedInputTokens','outputTokens']
+      .some(k=>t.tokenUsage?.[k]!=null && cold.tokenUsage?.[k]!==t.tokenUsage[k])) return false;
+    if (t.turnTokenUsage?.usageStatus!=='complete') return true;
+    return ['usageStatus','inputTokens','outputTokens','cachedInputTokens','reasoningTokens','cacheCreationTokens']
+      .every(k=>t.turnTokenUsage[k]==null || t.turnTokenUsage[k]===cold.turnTokenUsage?.[k]);
+  });
+}
+
 // Provider arrays are immutable snapshots. Keep unchanged historical rows across
 // live projection updates, but always recheck the final turn counters first.
 const memo = new WeakMap();
@@ -67,7 +136,7 @@ const forSpeed = r => r.decodeStartSec==null ? r :
   {...r,nativeTtftSec:r.decodeStartSec,outputTokens:r.decodeTokens??r.outputTokens};
 function requestSteps(turn, records, cascadeId, model, selection) {
   const usage=turn.turnTokenUsage;
-  const selectedModel=selection?.model, selectedEffort=runEffort(selection);
+  const selectedModel=selection?.model ?? turn.selectedModel, selectedEffort=runEffort(selection) || turn.effort;
   const running = turn.status==='running';
   // Reject stale/incomplete local files when T3 has final counters.
   const detailed = reconciles(records,usage);
@@ -121,15 +190,12 @@ function contextRecords(projection, turn, records) {
   return records[0].createdAtMs>=resetAt ? records : records.filter(r=>r.createdAtMs>=resetAt);
 }
 
-function agentConversation({thread,threadId,projection,context,requests={}}, now, agent, familySamples) {
+function agentConversation({thread,threadId,projection,context,requests={},directory}, now, agent, familySamples) {
   const cascadeId=thread?.id || threadId || '';
   const host=projection?.thread?.id===cascadeId ? projection : null;
-  // The child may be inspected inside its parent or selected on its own.
-  // A projected rollback must never be undone by an older local snapshot.
-  const p=requests.$turns?.length && !host?.providerTurns?.length &&
-    !host?.runs?.some(r=>r.status==='rolled_back')
-    ? {thread:{id:cascadeId},providerTurns:requests.$turns} : host;
-  const turns=validTurns(p);
+  const p=childProjection(cascadeId,host,requests.$turns);
+  const coverage={removed:new Set(),uncertain:false};
+  const turns=validTurns(p,agent,coverage);
   const history=requests.$history;
   const before=history?.[0]?.beforeTurn;
   if (p && history?.length && (before ? before===turns[0]?.id : !turns.length))
@@ -137,7 +203,7 @@ function agentConversation({thread,threadId,projection,context,requests={}}, now
   const steps=[],samples=[];
   const selections=new Map(p?.runs?.map(r=>[r.id,r.modelSelection]));
   const byAttempt=new Map(p?.attempts?.map(a=>[a.id,selections.get(a.runId)]));
-  let contextTurn, measuredTurn, reconciled;
+  let contextTurn, measuredTurn, reconciled, folded=0;
   for (const turn of turns) {
     const models=turn.turnTokenUsage?.models;
     const model=models?.length>1 ? '—' : turn.model || models?.[0] || '—';
@@ -149,6 +215,7 @@ function agentConversation({thread,threadId,projection,context,requests={}}, now
       if (turn.tokenUsage?.usedTokens!=null) measuredTurn=turn;
     }
     if (rows[0].granularity==='request') samples.push(...requests[turn.id]);
+    else if (requests[turn.id]?.length>1) folded+=requests[turn.id].length-1;
     for (const row of rows) steps.push({...row,stepIndex:steps.length+1,
       agentId:agent?.agentId || 'main',agentCascadeId:cascadeId,agentIndex:agent?.index || 0,
       agentKind:agent?'subagent':'main',agentOrdinal:agent?.index || 0,isMain:!agent,isSubagent:!!agent});
@@ -177,6 +244,21 @@ function agentConversation({thread,threadId,projection,context,requests={}}, now
   const window=contextWindow(ctx,records,syncing);
   const used=window.totalTokens,max=window.limitTokens;
   const unpriced=total.unpricedCalls;
+  // The index counts native requests. A reconciled turn fallback replaces
+  // several requests with one row, without creating a gap in the history.
+  const indexed=agent?.stepCount ?? directory?.get(cascadeId)?.stepCount ?? thread?.stepCount;
+  let expected=(indexed ?? 0)-folded;
+  const coldIds=coverage.removed.size && requests.$turns && new Set(requests.$turns.map(t=>t.id));
+  for (const id of coverage.removed) {
+    if (coldIds?.has(id) || requests[id]?.length) expected-=requests[id]?.length || 1;
+    else if (agent?.excludedTasks && !coldIds && expected>steps.length) {
+      // Without a local ledger, a removed turn's request count is unknown.
+      coverage.uncertain=true;
+    }
+  }
+  const incomplete=coverage.uncertain || expected>steps.length;
+  const stepCount=coverage.uncertain ? steps.length || undefined :
+    expected>steps.length ? expected : p && (steps.length || !p.messages?.length) ? steps.length : thread?.stepCount;
   const recent=steps.find(s=>s.tokPerSec && s.modelUpstream===last.modelUpstream &&
     s.turnId===last.turnId && now>=s.completedAtMs && now-s.completedAtMs<=120000);
   return {
@@ -187,16 +269,16 @@ function agentConversation({thread,threadId,projection,context,requests={}}, now
     activeBaseModelShort:last?.modelSummary.modelShort,
     activeBaseModelLabel:last?.modelSummary.modelLabel,
     activeModelUpstream:last?.modelUpstream,
-    stepCount:p && (steps.length || !p.messages?.length) ? steps.length : thread?.stepCount,
+    incomplete,stepCount,
     recentSteps:steps,latestTokPerSec:isRunning && recent!==last ? null : last?.tokPerSec ?? null,
     lastKnownTokPerSec:isRunning ? recent?.tokPerSec ?? null : null,
     latestTtftSec:last?.ttftSec ?? null,
     avgTokPerSec:speedSummary.avgTokPerSec,speedSummary,ttftSummary,
     latestSpeedReason:last?.selectedSpeedReason,
-    latestStepCostUsd:last?.costUsd ?? null,sessionCostUsd:steps.length && !unpriced ? total.costUsd : null,
+    latestStepCostUsd:last?.costUsd ?? null,sessionCostUsd:steps.length && !unpriced && !incomplete ? total.costUsd : null,
     sessionUnpricedCalls:unpriced,hasReportedUsage:steps.some(s=>s.usageKnown || s.totalTokens>0),
     latestCacheHitPct:last?.cacheHitPct ?? pct(ctx?.cachedInputTokens,ctx?.inputTokens),
-    sessionCacheHitPct:steps.some(s=>s.cacheHitPct==null && s.inputTokens>0) ? null : total.cacheHitPct,
+    sessionCacheHitPct:incomplete || steps.some(s=>s.cacheHitPct==null && s.inputTokens>0) ? null : total.cacheHitPct,
     latestPromptTokens:ctx?.inputTokens ?? (last?.granularity==='request'?last.inputTokens+last.cacheReadTokens:null),
     context:window,contextUsedPct:used==null?null:pct(used,max),
     mainActivity:isRunning ? activity(thread,p,time(turns.at(-1)?.startedAt) || agent?.startedAtMs) : null,
@@ -208,18 +290,18 @@ function agentConversation({thread,threadId,projection,context,requests={}}, now
 const completedChildren=new WeakMap();
 function childConversation(child, now, samples) {
   const {cascadeId,requests,projection,thread,...meta}=child;
-  const cacheable=!child.isRunning && !projection && requests?.$turns?.length;
+  const cacheable=!child.isRunning && !projection && !child.excludedTasks && requests?.$turns?.length;
   let saved=cacheable && completedChildren.get(requests);
-  if (!saved || saved.unit.cascadeId!==cascadeId || saved.unit.index!==child.index) {
+  if (!saved || saved.unit.cascadeId!==cascadeId || saved.unit.index!==child.index || saved.expected!==child.stepCount) {
     const rows=[];
     const unit=agentConversation({threadId:cascadeId,thread,projection,requests},now,child,rows);
-    saved={unit,rows};
+    saved={unit,rows,expected:child.stepCount};
     if (cacheable) completedChildren.set(requests,saved);
   }
   for (const sample of saved.rows) samples.push(sample);
   const {unit}=saved;
   return {...unit,...meta,title:thread?.title || unit.title,liveActivity:unit.mainActivity,
-    stepCount:unit.stepCount ?? child.stepCount};
+    stepCount:unit.incomplete ? unit.stepCount : unit.stepCount ?? child.stepCount};
 }
 
 export function conversation(snapshot, now=Date.now()) {
@@ -228,6 +310,11 @@ export function conversation(snapshot, now=Date.now()) {
   const children=snapshot.children ?? subagentRows(p,snapshot.directory,id);
   const samples=children.length ? [] : null;
   const main=agentConversation(snapshot,now,null,samples);
+  if (p?.subagents?.length && p.runs?.some(r=>r.status==='rolled_back')) {
+    const rolled=new Set(p.runs.filter(r=>r.status==='rolled_back').map(r=>r.id));
+    main.rolledChildren=new Set(p.subagents.filter(t=>rolled.has(t.runId) && !t.remoteChild)
+      .map(t=>t.childThreadId).filter(Boolean));
+  }
   if (!children.length) return {...main,subagents:[],subagentCount:0,
     runningSubagentCount:snapshot.thread?.runningSubagentCount || 0};
   const subagents=children.map(child=>childConversation(child,now,samples));
@@ -241,9 +328,9 @@ export function conversation(snapshot, now=Date.now()) {
   const speedSummary=summarizeSpeed(samples.map(forSpeed));
   const ttftSummary=summarizeTtft(samples.filter(s=>s.ttftSource!=='unavailable'));
   const stepCount=agents.reduce((n,a)=>n+(a.stepCount || 0),0);
-  const incomplete=agents.some(a=>a.loading || a.stepCount>a.recentSteps.length);
+  const incomplete=agents.some(a=>a.incomplete || a.loading || a.stepCount>a.recentSteps.length);
   const aggregated={
-    ...total,cascadeId:id,agentId:'all',agentKind:'all',stepCount,isRunning:main.isRunning || running.length>0,
+    ...total,cascadeId:id,agentId:'all',agentKind:'all',stepCount,incomplete,isRunning:main.isRunning || running.length>0,
     activeAgentId:active.agentId,activeAgentKind:active.agentKind,activeAgentOrdinal:active.index,
     activeBaseModelLabel:active.activeBaseModelLabel,activeBaseModelShort:active.activeBaseModelShort,
     activeModelUpstream:active.activeModelUpstream,context:active.context,
@@ -307,6 +394,9 @@ export function usageRequest({selectedTimeRange: key, customStartMs, customEndMs
 }
 
 export function combineUsage(results) {
+  // A single restricted segment invalidates the entire visible/exportable range.
+  const denied=results.find(r=>r.data?.accessRequests?.length);
+  if (denied) return {data:{buckets:[],accessRequests:denied.data.accessRequests}};
   if (!results.length || results.some(r=>r.error)) return {error:true};
   if (results.some(r=>!r.data || r.isPending)) return {isPending:true};
   return {data:{buckets:results.flatMap(r=>r.data.buckets || []),
@@ -374,11 +464,16 @@ export function aggregate(summary, request) {
 // its original ordinal and use the latest task only for status and title.
 export function subagentRows(projection,directory,parent=projection?.thread?.id) {
   const tasks=new Map(),rolled=new Set(projection?.runs?.filter(r=>r.status==='rolled_back').map(r=>r.id));
-  const excluded=new Set();
+  const excluded=new Map(),first=new Map();
   for (const task of projection?.subagents || []) {
     const id=task.childThreadId || task.id;
     if (!id || id===parent || task.remoteChild || (task.threadId && task.threadId!==parent)) continue;
-    if (rolled.has(task.runId)) { excluded.add(id);continue; }
+    if (!first.has(id) || time(task.startedAt)<time(first.get(id).startedAt)) first.set(id,task);
+    if (rolled.has(task.runId)) {
+      if (!excluded.has(id)) excluded.set(id,new Set());
+      excluded.get(id).add(task.id);
+      continue;
+    }
     const old=tasks.get(id);
     if (!old || time(task.startedAt)>=time(old.startedAt)) tasks.set(id,task);
   }
@@ -388,13 +483,21 @@ export function subagentRows(projection,directory,parent=projection?.thread?.id)
   const result=[];
   for (const [id,task] of tasks) {
     const entry=directory?.get(id);
-    if (entry?.parentId && entry.parentId!==parent) continue;
+    if (entry?.excludedChild || (entry?.parentId && entry.parentId!==parent)) continue;
     const index=result.length+1;
+    const started=time(task.startedAt);
+    const taskRunning=['pending','preparing','starting','running','waiting'].includes(task.status);
+    const activeSince=entry?.activityRunStartedAtMs;
+    const newerRun=entry?.isMainRunning && (!task.status ||
+      (activeSince ? activeSince>=(time(task.completedAt) || time(task.updatedAt) || started) :
+        !task.completedAt || entry.updatedAtMs>time(task.completedAt)));
+    const excludedTasks=excluded.get(id);
     result.push({cascadeId:id,agentId:id,index,agentOrdinal:index,agentKind:'subagent',
-      childThreadId:task.childThreadId,startedAtMs:time(task.startedAt) || entry?.startedAtMs,
+      childThreadId:task.childThreadId,startedAtMs:(newerRun && activeSince) || started || entry?.startedAtMs,
       role:task.title || entry?.title || task.executedModel || task.model || task.driver,
+      excludedTasks,initialTaskRolledBack:excludedTasks?.has(first.get(id)?.id),
       stepCount:entry?.stepCount,
-      isRunning:task.status ? ['pending','preparing','starting','running','waiting'].includes(task.status) : !!entry?.isRunning});
+      isRunning:!!(taskRunning || newerRun)});
   }
   return result;
 }
@@ -408,6 +511,8 @@ export function threadDirectory(threads, summaries = {}, projects = new Map()) {
     map.set(t.id, {
       title:t.title, cascadeId:t.id, isRunning, isMainRunning:isRunning,
       parentId:t.lineage?.relationshipToParent==='subagent' && !t.lineage.sideChat ? t.lineage.parentThreadId : null,
+      excludedChild:!!(t.lineage?.sideChat || (t.lineage?.relationshipToParent && t.lineage.relationshipToParent!=='subagent')),
+      activityRunStartedAtMs:time(t.activityRunStartedAt || t.latestRun?.startedAt),
       startedAtMs:time(t.createdAt || t.activityRunStartedAt),
       runningSubagentCount:t.runningSubagentCount || 0,modelSelection:t.modelSelection,
       stepCount:summaries[t.id]?.stepCount,legacyTurns:summaries[t.id]?.legacyTurns,

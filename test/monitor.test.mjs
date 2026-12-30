@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, conversation, threadDirectory, usageRequest } from '../src/telemetry.js';
+import { aggregate, combineUsage, conversation, threadDirectory, usageRequest } from '../src/telemetry.js';
 import { estimate } from '../src/pricing.js';
 import { resolveModelDisplayInfo as display, mergeModelsByDisplayName } from '../src/core/formatters.js';
 import { modelParts } from '../shared/model-identity.mjs';
@@ -301,6 +301,25 @@ test('refresh handles rolling windows and never reuses a different custom interv
   assert.equal(request(now,pending), custom);
   selectConsumptionTimeRange('custom',{customStartMs:now-7200000,customEndMs:now});
   assert.equal(request(now,pending), undefined);
+  selectConsumptionTimeRange('today');
+});
+
+test('a restricted edge immediately clears the cached custom range and its export data',()=>{
+  acceptThread(snapshot);
+  selectConsumptionTimeRange('custom',{customStartMs:now-77*3600000,customEndMs:now});
+  const req=usageRequest(telemetryStore.getState(),now);
+  const ready={data:{buckets:[]}}, denied={data:{accessRequests:[{}]}}, pending={isPending:true};
+  const send=results=>{
+    acceptUsage('local',req,combineUsage(results));
+    return telemetryStore.getState().telemetry;
+  };
+  assert.ok(send([ready,ready,ready]).consumption);
+  assert.ok(send([pending,ready,ready]).consumption);
+  const blocked=send([pending,denied,ready]);
+  assert.equal(blocked.usageState,'restricted');
+  assert.equal(blocked.consumption,undefined);
+  assert.equal(blocked.modelBreakdown,undefined);
+  assert.equal(send([pending,ready,ready]).consumption,undefined);
   selectConsumptionTimeRange('today');
 });
 

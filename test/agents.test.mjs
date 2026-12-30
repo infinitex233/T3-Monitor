@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MEASUREMENT_VERSION } from '../trajectory-metrics.mjs';
-import { conversation, subagentRows, threadDirectory } from '../src/telemetry.js';
+import { childSnapshotReady, conversation, subagentRows, threadDirectory } from '../src/telemetry.js';
 import { acceptThread, resolveScopedConversation, telemetryStore } from '../src/store/telemetryStore.js';
 import { nativeHistory } from '../src/native.js';
+import { buildCapsuleSlotContext } from '../src/components/widgets/CapsuleBarWidget.js';
 
 const task={id:'task',childThreadId:'child',threadId:'root',startedAt:100,status:'running'};
 const shell={id:'child',lineage:{relationshipToParent:'subagent',parentThreadId:'root'}};
@@ -83,6 +84,142 @@ test('shell links fill missing history but never include side chats, forks, roll
   assert.equal(runningConversations[0].cascadeId,'root');
   assert.equal(runningConversations[0].subagents[0].stepCount,9);
   assert.equal(activeConversation.aggregated.sessionCostUsd,null);
+});
+
+const bill=(id,startedAt)=>({id,startedAt,status:'completed',model:'gpt-6.3-astra',
+  turnTokenUsage:{usageStatus:'complete',inputTokens:100,cachedInputTokens:0,outputTokens:50}});
+const childHost=providerTurns=>({thread:{id:'child'},providerTurns});
+
+test('closing waits for final turns, counters and rollbacks before switching to cold history',()=>{
+  const a={...bill('a',100),runId:'one'},b={...bill('b',200),runId:'two'};
+  const host=childHost([a,b]);
+  assert.equal(childSnapshotReady(host,[a]),false);
+  assert.equal(childSnapshotReady(host,[a,{...b,id:'wrong'}]),false);
+  assert.equal(childSnapshotReady(host,[a,{...b,model:'unpriced'}]),false);
+  assert.equal(childSnapshotReady(host,[a,{...b,status:'running'}]),false);
+  assert.equal(childSnapshotReady(host,[a,{...b,turnTokenUsage:{...b.turnTokenUsage,outputTokens:0}}]),false);
+  assert.equal(childSnapshotReady(host,[a,b]),true);
+  const rolled={...childHost([a]),runs:[{id:'two',status:'rolled_back'}]};
+  assert.equal(childSnapshotReady(rolled,[a,b]),false);
+  assert.equal(childSnapshotReady(rolled,[a]),true);
+  const read=projection=>conversation({threadId:'child',projection,requests:{$turns:[a,b]}});
+  assert.equal(read(rolled).stepCount,1);
+  assert.equal(read(childHost([{...b,promptDropped:true}])).stepCount,1);
+  assert.equal(read(childHost([{...b,turnTokenUsage:{localCommand:true}}])).stepCount,1);
+});
+
+test('partial projection fills cold turns once, prefers host totals and flags unresolved gaps',()=>{
+  const a=bill('a',100),b=bill('b',200);
+  const child={...subagentRows(detail('root',[task]))[0],stepCount:2,
+    requests:{$turns:[a,b]},projection:childHost([b])};
+  const read=()=>conversation({threadId:'root',projection:{thread:{id:'root'},providerTurns:[bill('r',1)]},
+    children:[child]});
+  const all=read();
+  assert.deepEqual(all.subagents[0].recentSteps.map(s=>s.turnId),['b','a']);
+  assert.equal(all.aggregated.stepCount,3);
+  assert.equal(all.aggregated.totalTokens,450);
+  assert.equal(all.aggregated.sessionCostUsd,all.sessionCostUsd*3);
+  child.projection=childHost([{...b,turnTokenUsage:{...b.turnTokenUsage,outputTokens:100}}]);
+  assert.equal(read().aggregated.totalTokens,500);
+  child.requests={};
+  assert.equal(read().aggregated.sessionCostUsd,null);
+  assert.equal(read().subagents[0].sessionCostUsd,null);
+  assert.equal(read().aggregated.incomplete,true);
+  const activeConversation=read();
+  assert.equal(buildCapsuleSlotContext({activeConversation},{aggregated:activeConversation.aggregated}).sessionCost,null);
+  child.projection.runs=[{id:'old',status:'rolled_back'}];
+  assert.equal(read().aggregated.sessionCostUsd,null);
+});
+
+test('a restarted child outranks an older task, but stale directory activity does not',()=>{
+  const projected=detail('root',[{...task,completedAt:200,status:'completed'}]);
+  const directory=startedAt=>threadDirectory([{id:'root'}, {...shell,status:'running',activityRunStartedAt:startedAt}]);
+  assert.equal(subagentRows(projected,directory(100))[0].isRunning,false);
+  acceptThread({threadId:'root',environmentId:'restart',projection:projected,directory:directory(300)});
+  const tel=telemetryStore.getState().telemetry;
+  assert.equal(tel.runningConversations.length,1);
+  assert.equal(tel.activeConversation.runningSubagentCount,1);
+  assert.equal(tel.activeConversation.subagents[0].startedAtMs,300);
+});
+
+test('explicit directory exclusions override a stale parent task and rollback clears the menu',()=>{
+  for (const relationship of [{sideChat:true},{relationshipToParent:'fork'}]) {
+    const directory=threadDirectory([{id:'root'},{...shell,lineage:{...shell.lineage,...relationship}}]);
+    assert.deepEqual(subagentRows(detail('root',[task]),directory),[]);
+  }
+  const directory=threadDirectory([{id:'root'},shell,{id:'elsewhere'}],{root:{stepCount:1},child:{stepCount:3}});
+  const projection={...detail('root',[{...task,runId:'r'}]),runs:[{id:'r',status:'rolled_back'}]};
+  acceptThread({threadId:'root',environmentId:'rollback',projection,directory});
+  const row=telemetryStore.getState().telemetry.conversations.find(c=>c.cascadeId==='root');
+  assert.equal(row.subagentCount,0);
+  assert.equal(row.totalStepCount,1);
+  assert.deepEqual(row.subagents,[]);
+  acceptThread({threadId:'elsewhere',environmentId:'rollback',projection:detail('elsewhere'),directory});
+  const previous=telemetryStore.getState().telemetry.conversations.find(c=>c.cascadeId==='root');
+  assert.equal(previous.subagentCount,0);
+  assert.equal(previous.totalStepCount,1);
+});
+
+test('reused child only loses turns linked to a rolled-back delegation',()=>{
+  const tasks=[{...task,id:'first',runId:'r1'},{...task,id:'next',runId:'r2',startedAt:200}];
+  const requests={$turns:[{...bill('a',1),runOrdinal:1},{...bill('b',2),runOrdinal:2,delegatedTaskId:'next'}]};
+  for (const [id,kept] of [['r1','b'],['r2','a']]) {
+    const projection={...detail('root',tasks),runs:[{id,status:'rolled_back'}]};
+    const children=subagentRows(projection);
+    children[0].requests=requests;
+    const view=conversation({threadId:'root',projection,children});
+    assert.deepEqual(view.subagents[0].recentSteps.map(s=>s.turnId),[kept]);
+    assert.equal(view.totalStepCount,2);
+  }
+});
+
+test('a mixed rollback rejects legacy snapshots, keeps indexed gaps and filters known tasks',()=>{
+  const tasks=[{...task,id:'first',runId:'r1'},{...task,id:'next',runId:'r2',startedAt:200}];
+  const projection={...detail('root',tasks),runs:[{id:'r2',status:'rolled_back'}]};
+  const directory=threadDirectory([{id:'root'},shell],{child:{stepCount:3}});
+  const children=subagentRows(projection,directory);
+  const a=bill('a',1),b=bill('b',2);
+  const linked=[{...a,runOrdinal:1},{...b,runOrdinal:2,delegatedTaskId:'next'}];
+  const host=childHost(linked);
+  assert.equal(childSnapshotReady(host,[a,b],children[0]),false);
+  assert.equal(childSnapshotReady(null,[a,b],children[0]),false);
+  assert.equal(childSnapshotReady(host,linked,children[0]),true);
+  const read=()=>conversation({threadId:'root',projection,directory,children});
+  children[0].projection=host;
+  assert.equal(read().subagents[0].recentSteps.length,1);
+  assert.equal(read().subagents[0].incomplete,true);
+  assert.equal(read().aggregated.sessionCostUsd,null);
+  children[0].requests={$turns:linked};
+  assert.equal(read().subagents[0].recentSteps.length,1);
+  assert.equal(read().subagents[0].stepCount,2);
+  assert.equal(read().subagents[0].incomplete,true);
+  assert.equal(read().subagents[0].sessionCostUsd,null);
+  children[0].stepCount=2;
+  assert.equal(read().subagents[0].incomplete,false);
+  assert.ok(read().subagents[0].sessionCostUsd>0);
+  children[0].requests={$turns:[a,b]};
+  children[0].projection=undefined;
+  assert.equal(read().subagents[0].recentSteps.length,0);
+  assert.equal(read().subagents[0].sessionCostUsd,null);
+});
+
+test('the current route checks the main index and counts a rejected native batch as one turn',()=>{
+  const a=bill('a',1);
+  const snapshot={threadId:'root',projection:{thread:{id:'root'},providerTurns:[a]},
+    directory:threadDirectory([{id:'root'}],{root:{stepCount:3}}),
+    children:[{...subagentRows(detail('root',[task]))[0],requests:{$turns:[bill('b',2)]}}]};
+  const partial=conversation(snapshot);
+  assert.equal(partial.stepCount,3);
+  assert.equal(partial.aggregated.incomplete,true);
+  assert.equal(partial.aggregated.sessionCostUsd,null);
+  snapshot.directory=threadDirectory([{id:'root'}],{root:{stepCount:2}});
+  snapshot.requests={a:[row(100,50,1),row(200,40,1)]};
+  const folded=conversation(snapshot);
+  assert.equal(folded.stepCount,1);
+  assert.equal(folded.recentSteps[0].granularity,'turn');
+  assert.equal(folded.totalStepCount,2);
+  assert.equal(folded.aggregated.incomplete,false);
+  assert.ok(folded.aggregated.sessionCostUsd>0);
 });
 
 test('a family larger than the former cache remains loaded and is released on navigation',async t=>{

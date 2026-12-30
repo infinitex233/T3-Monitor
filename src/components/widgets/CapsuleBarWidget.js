@@ -774,7 +774,7 @@ export function buildCapsuleSlotContext(
     avgTps: capActive.avgTokPerSec ?? fallbackConv?.avgTokPerSec ?? null,
     ttft: resolvedTtft,
     stepCost: capActive.latestStepCostUsd ?? fallbackConv?.latestStepCostUsd ?? null,
-    sessionCost: capActive.sessionCostUsd ?? fallbackConv?.sessionCostUsd ?? null,
+    sessionCost: capActive.sessionCostUsd === undefined ? (fallbackConv?.sessionCostUsd ?? null) : capActive.sessionCostUsd,
     cacheHitPct:
       Number(capActive.stepCount || 0) > 0
         ? capActive.latestCacheHitPct ?? capActive.sessionCacheHitPct ?? null

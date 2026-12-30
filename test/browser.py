@@ -12,7 +12,7 @@ html = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <script type=module>
 import {attach,watchThreads} from '/monitor/src/host.js';
 import {acceptThread,acceptUsage,selectConversation,telemetryStore} from '/monitor/src/store/telemetryStore.js';
-import {usageRequest} from '/monitor/src/telemetry.js';
+import {usageRequest,combineUsage} from '/monitor/src/telemetry.js';
 import {MEASUREMENT_VERSION} from '/monitor/trajectory-metrics.mjs';
 window.hostEscapes=0;
 window.addEventListener('keydown', e=>{if(e.key==='Escape') window.hostEscapes++},true);
@@ -37,6 +37,38 @@ window.watchFamily=()=>{
   const state={list:[main,child],A:{projection:{thread:main,providerTurns:[turn('a',7000)],subagents:[agent]}},
     B:{projection:{thread:child,providerTurns:[turn('b',5000),turn('c',3000)]}}};
   const registry={get:key=>state[key],subscribe:(key,fn)=>{callbacks.set(key,fn);return ()=>callbacks.delete(key)}};
+  const originalFetch=window.fetch, originalInterval=window.setInterval, realNow=Date.now;
+  let captured, cold=[state.B.projection.providerTurns[0]];
+  const sample={source:'codex',modelKey:'gpt-6.3-astra',createdAtMs:Date.now()-3000,
+    inputTokens:500,cacheReadTokens:500,outputTokens:100,measurementVersion:MEASUREMENT_VERSION,
+    isComplete:true,speedSampleEligible:true,totalDurationSec:3,nativeTtftSec:1,totalTokPerSec:50};
+  window.fetch=async url=>{
+    if (url.pathname.endsWith('/index.json')) return Response.json({
+      B:{child:true,stepCount:cold.length,revision:'child'+cold.length},
+      D:{child:true,stepCount:2,revision:'history'}});
+    if (url.search.includes('revision=child')) return Response.json({$turns:cold,c: [sample]});
+    return originalFetch(url);
+  };
+  window.setInterval=(fn,delay,...args)=>{
+    if (delay===10000) captured=fn;
+    return originalInterval(fn,delay,...args);
+  };
+  window.aggSpeed=()=>telemetryStore.getState().telemetry.activeConversation.aggregated.latestTokPerSec;
+  window.expireChild=()=>{Date.now=()=>realNow()+130000;captured()};
+  window.catchUp=()=>{
+    cold=[turn('b',5000),turn('c',3000),turn('d',2000)];
+    telemetryStore.setState(s=>({refresh:s.refresh+1}));
+  };
+  window.restartChild=()=>{
+    child.status='running';child.activityRunStartedAt=realNow();
+    state.list=[main,child];callbacks.get('list')();
+  };
+  window.renumber=rolled=>{
+    const parent=state.A.projection;
+    parent.subagents=[{id:'earlier',threadId:'A',childThreadId:'E',status:'completed',runId:'old'},agent];
+    parent.runs=[{id:'old',status:rolled?'rolled_back':'completed'}];
+    callbacks.get('A')();
+  };
   window.openHistory=()=>{
     const parent={id:'C',title:'另一会话'};
     state.C={projection:{thread:parent,providerTurns:[turn('e',8000)]}};
@@ -52,9 +84,14 @@ window.watchFamily=()=>{
   };
   const dispose=watchThreads({current:{registry,details:{threadAtom:({threadId})=>threadId},
     shells:{environmentThreadsAtom:()=> 'list'},environmentId:'test',thread:main,projection:state.A.projection}});
-  window.advanceChild=()=>{state.B.projection.providerTurns.push(turn('d',2000));callbacks.get('B')()};
-  window.stopChild=()=>{agent.status=child.status='completed';state.list=[main,child];callbacks.get('A')()};
-  window.closeFamily=()=>{dispose();return callbacks.size};
+  window.setInterval=originalInterval;
+  window.advanceChild=()=>{Date.now=realNow;state.B.projection.providerTurns.push(turn('d',2000));callbacks.get('B')()};
+  window.stopChild=()=>{
+    agent.status=child.status='completed';state.list=[main,child];
+    state.B.projection={...state.B.projection,providerTurns:state.B.projection.providerTurns.slice(-1)};
+    callbacks.get('A')();
+  };
+  window.closeFamily=()=>{dispose();window.fetch=originalFetch;Date.now=realNow;return callbacks.size};
 };
 window.showSummary=(count=0,subs=0,modelKey='auto/gpt-6.3-astra')=>{
   const directory=new Map(Array.from({length:count},(_,i)=>['bg'+i,
@@ -82,6 +119,8 @@ window.showBreakdown=(input,localInput)=>{
 };
 const requestUsage=()=>usageRequest(telemetryStore.getState(),+new Date(2026,11,30,18,37,21,234));
 window.pendingUsage=()=>acceptUsage('test',requestUsage(),{isPending:true});
+window.blockedUsage=()=>acceptUsage('test',requestUsage(),combineUsage([
+  {isPending:true},{data:{accessRequests:[{}]}},{data:{buckets:[]}}]));
 window.showUsage=(costUsd=0.42,overrides={},extra=[])=>{
   const req=requestUsage();
   const date=new Date(req.range.key==='24h' ? req.range.startMs+17*3600000 : req.range.endMs);
@@ -243,11 +282,29 @@ with sync_playwright() as p:
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['子1','子1','主'])
     expect(panel.locator('[data-pill-key="B"]')).to_contain_text('30%')
     expect(panel.locator('[data-pill-key="main"]')).to_contain_text('70%')
+    page.wait_for_function('aggSpeed()===50')
+    page.evaluate('expireChild()')
+    page.wait_for_function('aggSpeed()===null')
+    page.evaluate('renumber(false)')
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['子2','子2','主'])
+    page.evaluate('renumber(true)')
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['子1','子1','主'])
     family_edges=edges()
     page.evaluate('advanceChild()')
     expect(panel.locator('.live-sub-row:visible')).to_contain_text('3步')
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_count(4)
     page.evaluate('stopChild()')
+    expect(panel.locator('.live-sub-row:visible')).to_have_count(0)
+    assert page.evaluate("hasSubscription('B')")
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_count(4)
+    page.evaluate('catchUp()')
+    page.wait_for_function("!hasSubscription('B')")
+    expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_count(4)
+    page.evaluate('restartChild()')
+    page.wait_for_function("hasSubscription('B')")
+    expect(panel.locator('.live-sub-row:visible')).to_contain_text('3步')
+    page.evaluate('stopChild()')
+    page.wait_for_function("!hasSubscription('B')")
     expect(panel.locator('.live-sub-row:visible')).to_have_count(0)
     assert edges()==family_edges
     panel.locator('.live-sub-toggle:visible').click()
@@ -394,6 +451,13 @@ with sync_playwright() as p:
     expect(peak).to_contain_text('12/30')
     page.get_by_text('自定义',exact=True).first.click()
     assert page.evaluate('rangeDuration()')==86400000
+    page.evaluate('showUsage();blockedUsage()')
+    expect(panel.get_by_text('部分数据需在 T3 Usage 中授权',exact=True)).to_be_visible()
+    expect(cost).to_be_hidden()
+    expect(panel.locator('.cons-export-menu')).to_be_hidden()
+    page.evaluate('pendingUsage()')
+    expect(cost).to_be_hidden()
+    expect(panel.locator('.cons-export-menu')).to_be_hidden()
     page.evaluate('failUsage()')
     expect(panel.get_by_text("读取失败，请刷新重试",exact=True)).to_be_visible()
     page.get_by_text('7天',exact=True).first.click()

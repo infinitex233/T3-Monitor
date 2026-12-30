@@ -2,7 +2,7 @@ import { nativeHistory } from './native.js';
 import { mountWindowOverlay } from './components/layout/WindowOverlayShell.js';
 import { telemetryStore, acceptThread, acceptUsage } from './store/telemetryStore.js';
 import { getVisibleMonitorView, uiStore } from './store/uiStore.js';
-import { subagentRows, threadDirectory, usageRequest, combineUsage } from './telemetry.js';
+import { childSnapshotReady, subagentRows, threadDirectory, usageRequest, combineUsage } from './telemetry.js';
 import styles from '../styles.js';
 
 function subscribe(listener) {
@@ -86,6 +86,19 @@ export function useT3Monitor(React, useQuery, server, snapshot) {
   }, [root, request]);
 }
 
+function retainChildTurns(previous,current) {
+  if (!previous) return current;
+  // Keep only accounting arrays across partial updates, never prior messages.
+  function overlay(before=[],after=[]) {
+    if (!before.length || before===after) return after;
+    const rows=new Map(before.map(row=>[row.id,row]));
+    for (const row of after) rows.set(row.id,row);
+    return [...rows.values()];
+  }
+  return {...current,providerTurns:overlay(previous.providerTurns,current.providerTurns),
+    attempts:overlay(previous.attempts,current.attempts),runs:overlay(previous.runs,current.runs)};
+}
+
 // ChatView uses a quiet outline. Subscribe to the actual projection independently,
 // so a stream tick never forces a React re-render of the entire chat.
 export function watchThreads(ref) {
@@ -133,17 +146,26 @@ export function watchThreads(ref) {
           child.requests=native.records(key);
           const row=directory.get(key);
           child.thread={id:key,title:child.role,modelSelection:row?.modelSelection};
-          // Closed children have numeric snapshots. Subscribe only for live
-          // updates or when a provider/environment lacks a local snapshot.
-          if (!child.isRunning && (!native.checked(key) || child.requests?.$turns?.length)) continue;
-          watching.add(key);
+          let sub=childAtoms.get(key);
+          const local=child.requests?.$turns;
+          if (!sub && !child.isRunning && (!native.checked(key) || childSnapshotReady(null,local,child))) continue;
           try {
-            if (!childAtoms.has(key)) {
+            if (!sub) {
               const atom=atomFor(key);
-              childAtoms.set(key,{atom,off:registry.subscribe(atom,schedule)});
+              sub={atom,off:registry.subscribe(atom,schedule)};
+              childAtoms.set(key,sub);
             }
-            child.projection=registry.get(childAtoms.get(key).atom)?.projection;
+            const latest=registry.get(sub.atom)?.projection;
+            if (latest?.thread?.id===key && latest!==sub.source) {
+              // During teardown a thinner projection may arrive before disk
+              // catches up. Preserve confirmed IDs and rollback markers.
+              sub.projection=retainChildTurns(sub.projection,latest);
+              sub.source=latest;
+            }
           } catch { /* A missing child must not hide the main conversation. */ }
+          if (!child.isRunning && childSnapshotReady(sub?.projection,local,child)) continue;
+          watching.add(key);
+          child.projection=sub?.projection;
         }
         return {threadId:id,requests:native.records(id),projection,children};
       }
@@ -169,7 +191,8 @@ export function watchThreads(ref) {
   // Long-running tools can be silent past the lifetime of a speed sample.
   const expiry = setInterval(() => {
     const current = telemetryStore.getState().telemetry?.activeConversation;
-    if (current?.isRunning && (current.latestTokPerSec || current.lastKnownTokPerSec)) schedule();
+    const hasSpeed=a=>a?.isRunning && (a.latestTokPerSec || a.lastKnownTokPerSec);
+    if (hasSpeed(current) || hasSpeed(current?.aggregated) || current?.agents?.some(hasSpeed)) schedule();
   }, 10000);
   const offList = registry.subscribe(list, schedule);
   const offChoice = telemetryStore.subscribe(s => s.selectedConversationId, schedule, {immediate:false});

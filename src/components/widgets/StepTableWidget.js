@@ -1440,7 +1440,8 @@ export const StepTableWidget = defineComponent({
             .map((colKey) => STEP_COLUMN_REGISTRY[colKey].sigPart(st, cellCtx))
             .join('|');
           const badgeSig = showAgentBadge
-            ? `${cellCtx.scopeSigKey}:${st.agentId || 'main'}:${st.agentBadge || ''}:${st.agentLabel || ''}`
+            ? [cellCtx.scopeSigKey, st.agentId || 'main', st.agentBadge, st.agentLabel,
+                st.agentKind, st.agentOrdinal, st.agentIndex].join(':')
             : '';
           const stripeSig = isVirtualized ? (item.isStripeEven ? 'E' : 'O') : 'N';
           const anomalySig = st.anomalySig || '';

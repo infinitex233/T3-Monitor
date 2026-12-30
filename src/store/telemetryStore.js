@@ -307,22 +307,53 @@ let env, activeId = '', usage = {}, directory = new Map();
 let readyUsageRequest = null;
 export const extractHostRouteCascadeId = () => activeId;
 
+// The shell may keep a rolled-back child's lineage even after navigation.
+// Correct only affected children, leaving new siblings and new runs live.
+function correctedRow(row) {
+  const detail=history.get(row.cascadeId);
+  if (!detail?.rolledChildren?.size || !row.subagents?.length) return row;
+  const children=[];
+  for (const sub of row.subagents) {
+    if (!detail.rolledChildren.has(sub.cascadeId) || sub.isRunning) children.push(sub);
+    else {
+      const kept=detail.subagents.find(s=>s.cascadeId===sub.cascadeId);
+      if (kept) children.push({...sub,stepCount:kept.stepCount});
+    }
+  }
+  return {...row,subagents:children,subagentCount:children.length,
+    memberCascadeIds:children.map(s=>s.cascadeId),
+    totalStepCount:children.reduce((n,s)=>n+(s.stepCount || 0),row.stepCount ?? detail.stepCount ?? 0)};
+}
+
 function publish() {
   const selected = telemetryStore.getState().selectedConversationId;
   const id = selected || activeId;
   const activeConversation = history.get(id) || {...directory.get(id),cascadeId:id,loading:true,recentSteps:[]};
   const current = activeConversation?.cascadeId;
   const runningConversations = [];
-  for (const row of directory.values()) {
+  const rows=[...directory.values()].map(correctedRow);
+  for (const row of rows) {
     if (row.parentId && directory.has(row.parentId)) continue;
     const live=row.cascadeId===current ? activeConversation : row.cascadeId===activeId ? history.get(activeId) : null;
     const item=live && !live.loading ? {...row,...live} : row;
     if (item.isRunning) runningConversations.push({...item,isCurrentSelected:row.cascadeId===current});
   }
-  const conversations = directory.size ? [...directory.values()].map(c =>
-    history.has(c.cascadeId) ? {...history.get(c.cascadeId), ...c, stepCount:c.stepCount ?? history.get(c.cascadeId).stepCount,
-      ...(c.cascadeId===current && activeConversation.hasSubagents ? {
-        subagentCount:activeConversation.subagentCount,totalStepCount:activeConversation.totalStepCount} : {})} : c)
+  const conversations = directory.size ? rows.map(c => {
+    const detail=history.get(c.cascadeId);
+    if (!detail) return c;
+    const row={...detail,...c,stepCount:c.stepCount ?? detail.stepCount};
+    // A rollback can remove the last child. Zero is an explicit correction,
+    // even when the directory still has the old lineage.
+    if ((c.cascadeId===current || c.cascadeId===activeId) && !detail.loading) {
+      row.stepCount=detail.stepCount ?? row.stepCount;
+      row.subagentCount=detail.subagentCount;
+      row.totalStepCount=detail.totalStepCount ?? row.stepCount;
+      row.subagents=detail.subagents;
+      row.runningSubagentCount=detail.runningSubagentCount;
+      row.isRunning=detail.isRunning;
+    }
+    return row;
+  })
     : [...history.values()].reverse().filter(c => c.cascadeId);
   telemetryStore.setState({
     hostRouteConversationId: activeId,
