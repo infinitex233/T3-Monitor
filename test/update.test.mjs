@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { acquire } from '../scripts/lock.mjs';
 
 const repo=fileURLToPath(new URL('../',import.meta.url));
 
@@ -37,6 +38,11 @@ test('unknown frontend falls back to native and a damaged update preserves it',t
   fs.writeFileSync(archive,Buffer.concat([prefix,header,...parts]));
   const run=()=>spawnSync(process.execPath,['scripts/build.mjs',root],{cwd:root,encoding:'utf8'});
   const native=path.join(root,'dist','index.html');
+  const active=acquire(path.join(root,'.work','build.lock'));
+  try {
+    assert.match(run().stderr,/Another T3 Monitor build/);
+    assert.equal(fs.existsSync(path.join(root,'.work','staged')),false);
+  } finally { active.close(); }
   assert.equal(run().status,2);
   assert.equal(fs.readFileSync(native,'utf8'),html);
   const local=path.join(root,'dist','monitor','local','a'.repeat(64));

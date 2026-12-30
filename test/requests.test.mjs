@@ -178,15 +178,19 @@ test('changing launch arguments is reversible and blocked during an active run',
   const file=path.join(dir,'settings.json');
   const db=new DatabaseSync(path.join(dir,'statev2.sqlite'));
   t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
-  const config={providerInstances:{codex:{driver:'codex',config:{launchArgs:'-c existing=true'}}},other:12};
+  const config={providerInstances:{codex:{driver:'codex',config:{launchArgs:'-c existing="two  spaces"'}}},other:12};
   fs.writeFileSync(file,JSON.stringify(config));
   db.exec("CREATE TABLE orchestration_v2_projection_runs(provider_instance_id,status); INSERT INTO orchestration_v2_projection_runs VALUES ('codex','running')");
   const run=mode=>spawnSync(process.execPath,['scripts/telemetry.mjs',mode],{encoding:'utf8',
-    env:{...process.env,T3CODE_CODEX_LAUNCH_ARGS:'',T3_USERDATA_DIR:dir,T3_MONITOR_DATA_DIR:dir}});
+    env:{...process.env,T3CODE_CODEX_LAUNCH_ARGS:'',T3_USERDATA_DIR:dir,T3_MONITOR_DATA_DIR:dir,T3_MONITOR_PORT:'43219'}});
   assert.match(run('enable').stderr,/Codex is busy/);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)),config);
   db.exec("UPDATE orchestration_v2_projection_runs SET status='completed'");
   assert.equal(run('enable').status,0);
+  const enabled=JSON.parse(fs.readFileSync(file)).providerInstances.codex.config.launchArgs;
+  assert.match(enabled,/otel\.log_user_prompt=false/);
+  assert.ok(enabled.includes('127.0.0.1:43219/'));
+  assert.match(run('status').stdout,/^Configured/);
   assert.match(run('enable').stdout,/Unchanged/);
   assert.equal(run('disable').status,0);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)),config);

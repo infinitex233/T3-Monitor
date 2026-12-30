@@ -7,13 +7,14 @@ T3 Monitor mounts a usage capsule between the attachment and model controls in t
 Use a recent Node.js release with built-in SQLite and Zstandard support. From the repository directory run
 
     npm run build
-    npm start
 
-For request-level Codex timing, run **node scripts/telemetry.mjs enable** once in a second terminal when T3 is idle. It adds local OTLP export to the T3 Codex launch arguments and disables prompt logging. The model provider, proxy and global Codex configuration stay unchanged. New Codex App Servers pick up this setting. Use **status** to check or **disable** to remove these arguments. Optionally pass a provider instance ID after the action. Changing provider configuration can interrupt active sessions, so the script refuses changes during unfinished runs. Builds and routine collection never write provider settings.
+In **T3 Code → Settings → MCP** add an environment command server named **t3-monitor**. Choose the absolute path to Node as the command and the absolute path to **scripts/watch.mjs** as its only argument. Enable **Start with every session**. For a non-default profile, supply the data paths below as environment variables. On Windows, pass **LOCALAPPDATA** if the child does not inherit it so the watcher can detect T3 updates. This zero-tool server uses stdio for its lifetime. No Windows startup item is needed.
+
+For request-level Codex timing, run **node scripts/telemetry.mjs enable** once when T3 is idle. It adds local OTLP export to the T3 Codex launch arguments and disables prompt logging. The model provider, proxy and global Codex configuration stay unchanged. New Codex App Servers pick up the telemetry setting. Use **status** to check or **disable** to remove the OTLP arguments. Optionally pass a provider instance ID after the action. Changing provider configuration can interrupt active sessions, so the script refuses changes during unfinished runs. Builds and routine collection never write provider settings.
 
 In T3 Code choose **View → Use Custom Frontend…** and select the absolute path of the **dist** folder. Restore the bundled frontend from the same menu. The build reads the installed server archive and leaves the installation untouched.
 
-The collector runs until stopped. Start it again after signing in to Windows. There is no scheduled task or startup entry. For a one-time refresh with the collector stopped, run **node scripts/watch.mjs --once**. Removing **.work/collector.pid** stops a hidden instance on its next polling cycle.
+The first managed session starts collection. Opening the desktop alone may leave it idle until T3 starts a session. Additional sessions wait for ownership and take over when the owner exits. The OS releases the lock even on abrupt termination. The PID file is diagnostic only. After the last session closes, no collector is needed. For a one-time refresh with the collector stopped, run **node scripts/watch.mjs --once**.
 
 The build discovers the installed ChatView and checks its structure. It has no version allowlist or fixed asset digest. The collector checks the archive timestamp and size for updates, including between restarts. It stages the new client separately and preserves the existing frontend on build errors. If integration points cannot be identified unambiguously, the build keeps the native client and reports exit code 2. Future layout or database changes can require an adapter update.
 

@@ -2,11 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { integrate } from './host.mjs';
+import { acquire } from './lock.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const resources = process.argv[2] || path.join(process.env.LOCALAPPDATA || '', 'Programs', 't3code', 'resources');
 const out = path.join(root, '.work', 'staged');
 const destDir = path.join(root,'dist');
+const lock=acquire(path.join(root,'.work','build.lock'));
+if (!lock) throw new Error('Another T3 Monitor build is already running');
+process.once('exit',()=>lock.close());
 
 // Read only the embedded web client's packed regular files. Never write to the installation.
 const archiveFile=path.join(resources,'server.asar');

@@ -64,7 +64,9 @@ export function endpoint() {
   if (!fs.existsSync(file)) fs.writeFileSync(file,randomBytes(24).toString('hex'),{flag:'wx',mode:0o600});
   const key=fs.readFileSync(file,'utf8').trim();
   if(!/^[a-f0-9]{48}$/.test(key)) throw new Error('Invalid receiver key');
-  return {port:43187,route:'/t3-monitor/'+key+'/v1/logs'};
+  const port=Number(process.env.T3_MONITOR_PORT || 43187);
+  if (!Number.isInteger(port) || port<1 || port>65535) throw new Error('Invalid receiver port');
+  return {port,route:'/t3-monitor/'+key+'/v1/logs'};
 }
 
 export function listen(store,{port,route}=endpoint()) {

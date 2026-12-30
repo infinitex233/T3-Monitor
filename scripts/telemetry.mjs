@@ -14,11 +14,11 @@ const id=flags[1]||'codex';
 const instance=settings.providerInstances?.[id];
 if (instance?.driver!=='codex') throw new Error('No matching Codex instance');
 const old=instance.config.launchArgs??'';
-const pattern=/(?:^| )-c otel\.log_user_prompt=false -c otel\.exporter\.otlp-http\.endpoint=http:\/\/127\.0\.0\.1:43187\/t3-monitor\/[a-f0-9]{48}\/v1\/logs -c otel\.exporter\.otlp-http\.protocol=json(?= |$)/;
-const original=old.replace(pattern,'');
+const endpointPattern=/(?:^| )-c otel\.log_user_prompt=false -c otel\.exporter\.otlp-http\.endpoint=http:\/\/127\.0\.0\.1:\d{1,5}\/t3-monitor\/[a-f0-9]{48}\/v1\/logs -c otel\.exporter\.otlp-http\.protocol=json(?= |$)/;
+const original=old.replace(endpointPattern,'');
 let next=original;
 if (flags[0]==='status') {
-  console.log(pattern.test(old)?'Configured':'Not configured');
+  console.log(endpointPattern.test(old)?'Configured':'Not configured');
   process.exit(0);
 }
 if (flags[0]==='enable') {
