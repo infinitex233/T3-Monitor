@@ -47,6 +47,10 @@ The collector binds only to **127.0.0.1:43187**. It accepts OTLP JSON on a per-i
 
 Build first for the Playwright test. Its Chromium context intercepts all requests and uses synthetic data.
 
+## Acknowledgments
+
+T3 Monitor builds on [AGY Monitor](https://github.com/infinitex233/AGY-Monitor), reusing its telemetry calculations, model pricing, and UI components. AGY Monitor began as a fork of [yuhuan-dev/antigravity-usage-monitor](https://github.com/yuhuan-dev/antigravity-usage-monitor). Thanks to the original author and contributors for the telemetry collector, SQLite and Protobuf readers, and overlay architecture.
+
 ## License
 
-The monitor implementation is derived from AGY Monitor and remains GPL-3.0-only. T3 Code remains under its own license. See LICENSE and LICENSE-T3.
+T3 Monitor is licensed under [GPL-3.0-only](LICENSE). T3 Code retains its [MIT license](LICENSE-T3).
