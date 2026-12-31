@@ -72,7 +72,8 @@ if (patched) {
     '</script><script type="module" src="/' + bundle + '/src/escape.js"></script>');
   fs.writeFileSync(path.join(out, entry), patched.replace('../monitor/src/host.js','../'+bundle+'/src/host.js'));
 }
-for (const name of ['LICENSE','LICENSE-T3']) fs.copyFileSync(path.join(root, name), path.join(out, name));
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE'));
+fs.copyFileSync(path.join(root, 'third-party', 'T3-Code-MIT.txt'), path.join(out, 'LICENSE-T3'));
 const target = path.join(out, 'monitor');
 for (const folder of ['src', 'shared']) {
   fs.cpSync(path.join(root, folder), path.join(target, folder), { recursive: true });

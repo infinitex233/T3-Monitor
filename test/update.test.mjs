@@ -14,7 +14,7 @@ const repo=fileURLToPath(new URL('../',import.meta.url));
 test('unknown frontend falls back to native and a damaged update preserves it',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'monitor-update-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  for (const name of ['scripts','shared','src','backend','trajectory-metrics.mjs','LICENSE','LICENSE-T3'])
+  for (const name of ['scripts','shared','src','backend','trajectory-metrics.mjs','LICENSE','third-party'])
     fs.cpSync(path.join(repo,name),path.join(root,name),{recursive:true});
   const parts=[];
   let offset=0;
@@ -45,6 +45,9 @@ test('unknown frontend falls back to native and a damaged update preserves it',t
   } finally { active.close(); }
   assert.equal(run().status,2);
   assert.equal(fs.readFileSync(native,'utf8'),html);
+  assert.deepEqual(fs.readFileSync(path.join(root,'dist','LICENSE')),fs.readFileSync(path.join(repo,'LICENSE')));
+  assert.deepEqual(fs.readFileSync(path.join(root,'dist','LICENSE-T3')),
+    fs.readFileSync(path.join(repo,'third-party','T3-Code-MIT.txt')));
   const local=path.join(root,'dist','monitor','local','a'.repeat(64));
   fs.mkdirSync(local,{recursive:true});
   fs.writeFileSync(path.join(local,'index.json'),'{}');

@@ -53,4 +53,6 @@ T3 Monitor builds on [AGY Monitor](https://github.com/infinitex233/AGY-Monitor),
 
 ## License
 
-T3 Monitor is licensed under [GPL-3.0-only](LICENSE). T3 Code retains its [MIT license](LICENSE-T3).
+T3 Monitor is licensed under [GPL-3.0-only](LICENSE).
+
+The local build copies frontend assets from your T3 Code installation and includes [T3 Code's MIT notice](third-party/T3-Code-MIT.txt) in `dist/LICENSE-T3`.

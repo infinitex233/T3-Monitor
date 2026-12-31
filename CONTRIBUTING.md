@@ -38,7 +38,7 @@ The build reads the installed T3 Code resources. For a custom location, use `npm
 - **Test the behavior.** Add a regression test with synthetic data for a bug fix. For accounting changes, check that retries and subagents count once and that missing prices stay unknown. For UI changes, compare both languages and narrow windows, keep translation keys aligned, and share sanitized before-and-after screenshots when useful.
 - **Check shared code before editing.** [The sync script](scripts/sync-agy.mjs) overwrites selected files. Run `npm run sync:agy` only for an intentional refresh from a sibling AGY-Monitor checkout. Review the full diff and preserve attribution. Routine builds and tests work independently.
 
-Contributions to T3 Monitor are licensed under [GPL-3.0-only](LICENSE). T3 Code retains its [own license](LICENSE-T3).
+Contributions to T3 Monitor are licensed under [GPL-3.0-only](LICENSE). Keep [T3 Code's MIT notice](third-party/T3-Code-MIT.txt) with the frontend assets copied during the build.
 
 ---
 
@@ -78,4 +78,4 @@ python test/browser.py
 - **验证改动。** 修复缺陷时用合成数据补充回归测试。调整统计逻辑时，检查重试和子代理有无重复计数，缺失的价格应保留为未知。修改界面时，请核对中英文和窄窗口表现，保持两种语言的翻译键一致，必要时附上脱敏的前后对比图。
 - **修改共享代码前先核对来源。** [同步脚本](scripts/sync-agy.mjs) 会覆盖部分文件。仅在明确需要从同级 AGY-Monitor 仓库更新源码或价格时运行 `npm run sync:agy`，检查完整差异并保留来源说明。日常构建与测试可以独立完成。
 
-对 T3 Monitor 的贡献遵循 [GPL-3.0-only](LICENSE)。T3 Code 保留其[原有许可](LICENSE-T3)。
+对 T3 Monitor 的贡献遵循 [GPL-3.0-only](LICENSE)。构建时，请为复制的 T3 Code 前端资源保留[原有的 MIT 许可声明](third-party/T3-Code-MIT.txt)。

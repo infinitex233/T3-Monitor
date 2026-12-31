@@ -6,7 +6,7 @@ Instructions for AI coding agents working in `infinitex233/T3-Monitor`.
 
 - Keep T3 Monitor a lightweight, local monitor inside the T3 Code composer. Match AGY Monitor's Live, Usage, and Settings behavior. Preserve the package and environment MCP server name `t3-monitor`.
 - Use Node.js ESM with built-in SQLite and Zstandard. Keep the runtime free of third-party npm dependencies. A standalone checkout must build and run without AGY Monitor, its source tree, or Magpie.
-- Reuse AGY Monitor's backend and display rules. Preserve its GPL-3.0 attribution, `LICENSE`, and T3 Code's separate `LICENSE-T3`.
+- Reuse AGY Monitor's backend and display rules. Preserve its GPL-3.0 attribution and `LICENSE`. Copy `third-party/T3-Code-MIT.txt` unchanged to `dist/LICENSE-T3` alongside T3 Code's frontend assets.
 - Mount only through T3 Code's Custom Frontend. Never modify the host installation, inject through a debugging port, or intercept or proxy model requests. Keep the fixed composer placement. Leave brand icon design to a separate task.
 
 ## 2. Repository map
