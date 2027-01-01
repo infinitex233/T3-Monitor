@@ -1,7 +1,9 @@
 // Load before the host keymap. Only claim Escape when monitor UI is actually open.
-const dismissers = new Set();
-let held = false;
-if (typeof window !== 'undefined') {
+const key = Symbol.for('t3-monitor.escape');
+const dismissers = globalThis[key] ?? new Set();
+if (typeof window !== 'undefined' && !globalThis[key]) {
+  globalThis[key] = dismissers;
+  let held = false;
   window.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
     if (!event.repeat) held = [...dismissers].some(dismiss => dismiss());

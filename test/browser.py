@@ -2,6 +2,7 @@
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
+import json
 import mimetypes
 import re
 
@@ -11,7 +12,7 @@ html = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <style>body{background:#ededed;font:14px system-ui}form{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);width:min(820px,96%);background:white;border-radius:16px}textarea{margin:6px;border:none;resize:none}.footer{display:flex;align-items:center;padding:8px}.right{display:flex;flex:1;justify-content:flex-end;align-items:center;gap:8px}</style>
 <form><div data-chat-composer-surface><textarea placeholder="输入消息"></textarea><div class="footer" data-chat-composer-footer="true"><button data-attach>[attach]</button><div data-t3-monitor-slot></div><div class="right"><div data-chat-composer-footer-controls="true"><button data-model>Test model</button></div></div></div></div></form>
 <script type=module>
-import {attach,watchThreads} from '/monitor/src/host.js';
+import {attach,watchThreads} from '/monitor/src/bridge.js';
 import {acceptThread,acceptUsage,saveSettingsPatch,selectConversation,telemetryStore} from '/monitor/src/store/telemetryStore.js';
 import {usageRequest,combineUsage} from '/monitor/src/telemetry.js';
 import {MEASUREMENT_VERSION} from '/monitor/trajectory-metrics.mjs';
@@ -197,7 +198,9 @@ def intercept(route):
             return route.fulfill(status=204,headers=headers)
         updates.append(route.request.headers['x-monitor-action'])
         return route.fulfill(headers=headers,json=[{'status':'upToDateMsg'},
-            {'status':'available','version':'2.3.4','sha':'a'*40},{'status':'updateDirty'}][len(updates)-1])
+            {'status':'available','version':'2.3.4','id':'a'*64},{'status':'updateDirty'},
+            {'status':'available','version':'2.3.5','id':'b'*64},{'status':'updateReady','version':'2.3.5'},
+            {'status':'available','version':'2.3.7','id':'c'*64},{'status':'updateReady','version':'2.3.7'}][len(updates)-1])
     if url.hostname != "localhost":
         return route.abort()
     if url.path == "/":
@@ -207,7 +210,14 @@ def intercept(route):
             return route.fulfill(json={'D':{'child':True,'stepCount':2,'revision':'history'}})
         return route.fulfill(json={'$turns':[{'id':'v1','status':'completed','startedAt':10},
                                              {'id':'v2','status':'completed','startedAt':20}]})
-    path = (dist / url.path.lstrip("/")).resolve()
+    if url.path.startswith('/monitor-hot') or (url.path=='/monitor/package.json' and url.query):
+        build='monitor-hot'+str(len(updates))
+        if url.path.endswith('/package.json'):
+            return route.fulfill(json={**json.loads((dist/'monitor/package.json').read_text()),
+                'bundle':build,'version':'2.3.'+str(len(updates))})
+        path=(dist/'monitor'/url.path.split('/',2)[2]).resolve()
+    else:
+        path = (dist / url.path.lstrip("/")).resolve()
     if path.is_relative_to(dist) and path.is_file():
         mime = "text/javascript" if path.suffix in [".mjs",".js"] else mimetypes.guess_type(path)[0]
         return route.fulfill(path=path,content_type=mime)
@@ -840,10 +850,8 @@ with sync_playwright() as p:
     check.click()
     expect(panel.get_by_text('当前已是最新版本',exact=True)).to_be_visible()
     check.click()
-    expect(check).to_have_text('升级至 v2.3.4')
-    check.click()
     expect(panel.get_by_text('有本地改动，未更新',exact=True)).to_be_visible()
-    assert updates==['check','check','install-'+'a'*40]
+    assert updates==['check','check','install-'+'a'*64]
     page.get_by_text('简洁 (如 6.3-astra high)',exact=True).first.click()
     page.get_by_text('原始 ID (如 gpt-6.3-astra high)',exact=True).last.click()
     page.wait_for_timeout(350)
@@ -861,7 +869,7 @@ with sync_playwright() as p:
     page.get_by_text('English',exact=True).first.click()
     page.wait_for_timeout(300)
     assert 'Chat composer' not in panel.inner_text() and 'Settings' in panel.inner_text()
-    expect(check).to_have_text('Check Updates')
+    expect(check).to_have_text('Update')
     page.set_viewport_size({'width':390,'height':740})
     row.scroll_into_view_if_needed()
     expect(logo).to_be_visible()
@@ -893,6 +901,15 @@ with sync_playwright() as p:
     box=panel.bounding_box()
     assert box['x'] >= 0 and box['x'] + box['width'] <= 390
     assert box['y'] + box['height'] <= cap.bounding_box()['y']
+    page.get_by_text("偏好设置",exact=True).first.click()
+    page.evaluate("window.draft=document.querySelector('textarea'); draft.value='unsent'")
+    for version in ['2.3.5','2.3.7']:
+        check.click()
+        expect(row.locator('.settings-version-badge')).to_contain_text('v'+version)
+        expect(panel).to_be_visible()
+        expect(cap).to_have_count(1)
+        assert page.evaluate("draft===document.querySelector('textarea') && draft.value==='unsent'")
+    assert updates[3:]==['check','install-'+'b'*64,'check','install-'+'c'*64]
     page.keyboard.press("Escape")
     panel.wait_for(state='hidden')
     assert page.evaluate("hostEscapes")==0

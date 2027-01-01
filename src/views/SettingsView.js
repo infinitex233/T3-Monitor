@@ -5,7 +5,7 @@
  */
 
 import { defineComponent } from '../core/component.js';
-import manifest from '../../package.json' with {type:'json'};
+import {applyBuild, manifest} from '../upgrade.js';
 import {
   normalizeClientFontScale,
   normalizeClientModernUi,
@@ -248,18 +248,17 @@ export const SettingsView = defineComponent({
     const updateBtn = h('button',{type:'button',className:'btn-secondary settings-update',onClick:updatePlugin},[
       createSvgIcon('arrow-down',{size:12}),updateText,
     ]);
-    let offer, pendingUpdate;
+    let installing=false, pendingUpdate;
     function renderUpdate() {
-      const label=pendingUpdate ? (offer?'capsule.updating':'settings.gen.checkingBtn') :
-        !offer ? 'settings.gen.checkUpdateBtn' : offer.rebuild ? 'settings.gen.rebuildBtn' : 'settings.gen.upgradeToBtn';
-      patchText(updateText,t(label,{ver:offer?.version}));
-      patchClasses(updateBtn,{'btn-primary':!!offer,'btn-secondary':!offer});
+      const label=pendingUpdate ? (installing?'capsule.updating':'settings.gen.checkingBtn') : 'settings.gen.checkUpdateBtn';
+      patchText(updateText,t(label));
       patchAttr(updateBtn,'disabled',!!pendingUpdate || isResetting);
       patchAttr(resetAllBtn,'disabled',!!pendingUpdate || isResetting);
     }
     function cancelUpdate() {
       pendingUpdate?.abort();
-      pendingUpdate=offer=undefined;
+      pendingUpdate=undefined;
+      installing=false;
       showMaintFeedback('');
       renderUpdate();
     }
@@ -268,31 +267,41 @@ export const SettingsView = defineComponent({
       disarmResetConfirm();
       const controller=pendingUpdate=new AbortController();
       renderUpdate();
-      showUpdateFeedback(offer?'downloadingMsg':'checkingMsg',0);
-      try {
+      showUpdateFeedback('checkingMsg',0);
+      async function request(action) {
         const response=await fetch('http://127.0.0.1:'+(manifest.monitorPort || 43187)+'/t3-monitor/update',{
           method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
-          headers:{'X-Monitor-Action':offer?'install-'+offer.sha:'check'},
-          signal:AbortSignal.any([controller.signal,AbortSignal.timeout(90000)]),
+          headers:{'X-Monitor-Action':action},
+          signal:AbortSignal.any([controller.signal,AbortSignal.timeout(150000)]),
         });
         if (!response.ok) throw new Error();
         const result=await response.json();
-        if (controller.signal.aborted) return;
-        offer=undefined;
-        if (result.status==='available' && /^[a-f0-9]{40}$/.test(result.sha) && /^\d+\.\d+\.\d+$/.test(result.version)) {
-          offer=result;
-          showMaintFeedback('');
-        } else {
-          const allowed=['updateDirty','updateBranch','updateBusy','updateReady','updateBuild','upToDateMsg'];
-          const status=allowed.includes(result.status)?result.status:'updateRetry';
-          showUpdateFeedback(status,status==='updateReady'?0:5000);
+        controller.signal.throwIfAborted();
+        return result;
+      }
+      try {
+        let result=await request('check');
+        if (result.status==='available') {
+          if (!/^[a-f0-9]{64}$/.test(result.id) || !/^\d+\.\d+\.\d+$/.test(result.version))
+            return showUpdateFeedback('updateUnavailable',5000);
+          installing=true;
+          renderUpdate();
+          showUpdateFeedback('downloadingMsg',0);
+          result=await request('install-'+result.id);
         }
+        if (result.status==='updateReady' ||
+            (result.status==='upToDateMsg' && result.version && result.version!==manifest.version)) {
+          try { await applyBuild(result.version); }
+          catch { if (!controller.signal.aborted) showUpdateFeedback('updateReady',0); }
+          return;
+        }
+        const allowed=['updateDirty','updateBranch','updateBusy','updateBuild','updatePackage','updateRollback','upToDateMsg'];
+        showUpdateFeedback(allowed.includes(result.status)?result.status:'updateRetry',5000);
       } catch {
-        if (controller.signal.aborted) return;
-        offer=undefined;
-        showUpdateFeedback('updateUnavailable',5000);
+        if (!controller.signal.aborted) showUpdateFeedback('updateUnavailable',5000);
       } finally {
         if (pendingUpdate===controller) {
+          installing=false;
           pendingUpdate=undefined;
           renderUpdate();
           refreshScroll();

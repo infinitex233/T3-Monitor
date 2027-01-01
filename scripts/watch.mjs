@@ -21,6 +21,21 @@ const stamp=file=>fs.statSync(file,{throwIfNoEntry:false})?.mtimeMs;
 const once=process.argv.includes('--once');
 let lease,store,server,timer,stopping=false,pending=false;
 let worker,busy=false,build,previous,last=0,nextRetry=0,archiveTime;
+let updateHandler,maintenanceTask;
+async function maintenance(action) {
+  if (stopping || maintenanceTask) return {status:'updateBusy'};
+  try {
+    maintenanceTask=updateHandler(action);
+    const result=await maintenanceTask;
+    if (result.status==='updateReady') {
+      try {
+        const module=await import('./update.mjs?hot='+Date.now());
+        updateHandler=module.createUpdater(root,resources);
+      } catch { /* The built version can be used after the next managed-service start. */ }
+    }
+    return result;
+  } finally { maintenanceTask=null; }
+}
 function release() {
   if (!lease) return;
   server?.close();
@@ -36,6 +51,8 @@ async function stop() {
   stopping=true;
   clearTimeout(timer);
   if (worker) await worker.terminate();
+  // Keep the lease until an in-flight install has committed or rolled back.
+  await maintenanceTask?.catch(()=>{});
   release();
   process.exit(process.exitCode || 0);
 }
@@ -67,8 +84,8 @@ function start() {
       return;
     }
     if (once) return ready();
-    const update=createUpdater(root,resources);
-    server=listen({record(id,row) {store.record(id,row);pending=true;}},undefined,update);
+    updateHandler=createUpdater(root,resources);
+    server=listen({record(id,row) {store.record(id,row);pending=true;}},undefined,maintenance);
     server.once('listening',ready);
     server.once('error',retry);
   } catch (error) { retry(error); }

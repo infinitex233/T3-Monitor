@@ -81,17 +81,28 @@ test('MCP hands off a single collector, including after abrupt shutdown',{timeou
   await first.ended;
   await until(()=>owner()===second.child.pid);
   assert.equal((await post()).status,200);
+  const snapshots=path.join(temp,'dist','monitor','local');
+  const findIndex=()=>fs.existsSync(snapshots) && fs.readdirSync(snapshots)
+    .map(name=>path.join(snapshots,name,'index.json')).find(file=>fs.existsSync(file));
+  await until(findIndex);
   const third=await launch();
   second.child.kill('SIGKILL');
   await second.ended;
   await until(()=>owner()===third.child.pid);
   assert.equal((await post()).status,200);
+  // A successful frontend build replaces the marker. The same MCP owner
+  // must start a fresh worker even if the source database hasn't changed.
+  const index=findIndex();
+  fs.unlinkSync(index);
+  const newer=new Date(Date.now()+5000);
+  fs.utimesSync(marker,newer,newer);
+  await until(findIndex);
+  assert.equal(owner(),third.child.pid);
+  assert.equal((await post()).status,200);
   third.child.stdin.end();
   await third.ended;
   assert.equal(owner(),null);
   await assert.rejects(post());
-  const snapshots=path.join(temp,'dist','monitor','local');
-  const index=path.join(snapshots,fs.readdirSync(snapshots)[0],'index.json');
   fs.unlinkSync(index);
   const result=refresh();
   assert.equal(result.status,0,result.stderr);

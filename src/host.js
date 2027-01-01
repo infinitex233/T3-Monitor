@@ -38,53 +38,8 @@ export function attach(root) {
   return () => { observer.disconnect(); handle?.dispose(); };
 }
 
-// The host supplies its own React instance, query hook and server atoms. No
-// extra socket, credentials or polling of provider files are required.
-export function useT3Monitor(React, useQuery, server, snapshot) {
-  const {root, environmentId, threadId, projection, thread, context} = snapshot;
-  const latest = React.useRef(snapshot);
-  React.useLayoutEffect(() => { latest.current = snapshot; });
-  const key = React.useSyncExternalStore(subscribe, queryKey);
-  const [tick, setTick] = React.useState(0);
-  const request = React.useMemo(() => root && key && environmentId
-    ? usageRequest(telemetryStore.getState()) : null, [root, key, environmentId, tick]);
-  const atoms = React.useMemo(() => {
-    if (!request || typeof server?.usageSummary!=='function') return [];
-    try { return request.inputs.map(input=>server.usageSummary({environmentId,input})); }
-    catch { return []; }
-  }, [request,environmentId]);
-  // Keep hook order fixed. Whole days plus up to two 24 h slices per edge.
-  const a=useQuery(atoms[0]??null), b=useQuery(atoms[1]??null), c=useQuery(atoms[2]??null);
-  const d=useQuery(atoms[3]??null), e=useQuery(atoms[4]??null);
-
-  React.useLayoutEffect(() => {
-    if (!root) return;
-    try { return attach(root); }
-    catch (error) { console.error('T3 Monitor mount failed', error); }
-  }, [root]);
-  React.useLayoutEffect(() => {
-    if (!root) return;
-    try { return watchThreads(latest); }
-    catch (error) { console.warn('T3 Monitor thread API unavailable', error); }
-  }, [root, environmentId, threadId, thread?.id]);
-  React.useLayoutEffect(() => {
-    if (root) latest.update?.();
-  }, [root, projection, thread, context]);
-  React.useEffect(() => {
-    if (request) acceptUsage(environmentId,request,combineUsage([a,b,c,d,e].slice(0,atoms.length)));
-  }, [request,environmentId,atoms,a.data,a.error,a.isPending,b.data,b.error,b.isPending,
-    c.data,c.error,c.isPending,d.data,d.error,d.isPending,e.data,e.error,e.isPending]);
-  React.useEffect(() => {
-    if (!root) return;
-    const refresh = () => {
-      if (!request) latest.update?.();
-      setTick(n => n+1);
-    };
-    const off = telemetryStore.subscribe(s => s.refresh, refresh, {immediate:false});
-    const id = request && setInterval(() => { if (!document.hidden) refresh(); }, 60000);
-    return () => { off(); clearInterval(id); };
-  }, [root, request]);
-}
+export {telemetryStore, uiStore, usageRequest, acceptUsage, combineUsage, subscribe, queryKey};
+export {onUpgrade, manifest} from './upgrade.js';
 
 function retainChildTurns(previous,current) {
   if (!previous) return current;

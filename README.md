@@ -16,6 +16,8 @@
 
 [Features](#features) · [Setup](#setup) · [Metrics](#metrics) · [Updates](#updates-and-troubleshooting) · [Development](#development) · [License](#credits-and-license)
 
+[![Release](https://img.shields.io/github/v/release/infinitex233/T3-Monitor?style=flat-square&label=release)](https://github.com/infinitex233/T3-Monitor/releases/latest) · [Download source release ZIP](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip)
+
 </div>
 
 ---
@@ -34,9 +36,11 @@ Export request details and usage summaries as Excel workbooks (`.xlsx`) or copy 
 
 ## Setup
 
-These instructions cover the Windows desktop app. Install T3 Code, Git and a Node.js build with built-in SQLite and Zstandard support. You can skip `npm install`. AGY Monitor is not required.
+These instructions cover the Windows desktop app. Install T3 Code and a Node.js build with built-in SQLite and Zstandard support. You can skip `npm install`. AGY Monitor is not required.
 
 ### 1. Build the custom frontend
+
+Download [t3-monitor.zip](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip), extract it, open PowerShell in the t3-monitor folder and start at line three. Only the first two lines require Git. Use the release asset for in-place upgrades. GitHub’s automatic source archives lack the update manifest.
 
 Run these commands in PowerShell. The last three lines print the paths to Node, the collector script and the frontend directory, in that order.
 
@@ -149,7 +153,8 @@ Custom ranges use whole calendar days in the middle and hourly queries at the ex
 
 ## Updates and troubleshooting
 
-- **Update the plugin.** In **Settings → Data & Maintenance**, select **Check Updates**. Select the offered version to install it. The updater compares versions against the official HTTPS repository’s `main` branch. Installation requires a clean local `main` checkout and a fast-forward. Reload the frontend afterward. If the collector scripts changed, restart the managed MCP service when idle.
+- **Update the plugin.** Select **Update** in **Settings → Data & Maintenance**. If a stable release is available, Monitor installs it, rebuilds locally and swaps the panel and collector worker while keeping the chat page and draft. Git installs require a clean official main branch that can fast-forward to the release tag. ZIP installs verify the GitHub asset SHA-256 and the managed files, stopping on local edits.
+- **Migrating from v0.1.1.** Check and confirm the upgrade with the old button, reload the frontend and reconnect the t3-monitor service once when idle. Subsequent panel updates keep the chat page open.
 - **The capsule disappeared after a T3 update.** The collector detects changes to the default installation and rebuilds the frontend. A build reporting `native fallback` (exit code 2) could not identify a unique mount point and kept the native interface. Check the installation path and build output.
 - **The build failed during a plugin update.** The updater preserves the last working frontend. Check for updates again to retry the build.
 - **The capsule is visible but empty.** Start a session and confirm that `t3-monitor` is running in the current environment. Opening the desktop alone may leave the collector idle. For a one-time refresh, run `node scripts/watch.mjs --once` only while the collector is stopped.

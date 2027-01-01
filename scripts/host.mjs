@@ -18,7 +18,7 @@ export function integrate(source) {
   const context=marker[1];
   const call = 'useMonitorForChat({root:'+embedded+'?null:'+root+',environmentId:'+env+
     ',threadId:'+id+',thread:'+thread+',projection:'+projection+',context:'+context+'});';
-  const hook = 'import {useT3Monitor} from "../monitor/src/host.js";\n'+
+  const hook = 'import {useT3Monitor} from "../monitor/src/bridge.js";\n'+
     'function useMonitorForChat(snapshot){useT3Monitor('+[react,query,server].join(',')+
     ',{registry:'+registry+',details:'+details+',shells:'+shells+',...snapshot});}\n';
   return hook + source.replace(marker[0],()=>marker[0]+call)

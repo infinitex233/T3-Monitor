@@ -1,0 +1,39 @@
+name: Release T3 Monitor
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify tag and package version
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'JSON.parse(require("node:fs").readFileSync("package.json")).version')"
+
+      - name: Test and package source release
+        run: |
+          npm test
+          npm run release:pack
+
+      - name: Publish release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" .work/release/t3-monitor.zip --verify-tag \
+            --title "T3 Monitor $GITHUB_REF_NAME" --generate-notes --notes-file .github/release-notes.md

@@ -82,7 +82,7 @@ export function listen(store,{port,route}=endpoint(),maintenance) {
         return;
       }
       const action=req.headers['x-monitor-action'];
-      if (req.method==='POST' && (action==='check' || /^install-[a-f0-9]{40}$/.test(action))) {
+      if (req.method==='POST' && (action==='check' || /^install-[a-f0-9]{64}$/.test(action))) {
         req.resume();
         try {
           const result=await maintenance(action);

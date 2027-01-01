@@ -16,6 +16,8 @@
 
 [功能](#功能) · [安装与启用](#安装与启用) · [指标说明](#指标说明) · [更新与排查](#更新与排查) · [本地开发](#本地开发) · [许可](#致谢与许可)
 
+[![Release](https://img.shields.io/github/v/release/infinitex233/T3-Monitor?style=flat-square&label=版本)](https://github.com/infinitex233/T3-Monitor/releases/latest) · [下载源码发行包 ZIP](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip)
+
 </div>
 
 ---
@@ -34,9 +36,11 @@
 
 ## 安装与启用
 
-以下步骤适用于 Windows 桌面端。请先安装 T3 Code、Git，以及内置 SQLite 和 Zstandard 的 Node.js。无需运行 `npm install`，也无需单独安装 AGY Monitor。
+以下步骤适用于 Windows 桌面端。请先安装 T3 Code 和内置 SQLite 和 Zstandard 的 Node.js。无需运行 `npm install`，也无需单独安装 AGY Monitor。
 
 ### 1. 构建自定义前端
+
+下载 [t3-monitor.zip](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip)，解压并在 t3-monitor 目录打开 PowerShell，直接从下方第三行开始运行。只有前两行的克隆方式需要 Git。请使用带更新清单的发布附件，GitHub 自动生成的 Source code 压缩包无法原地更新。
 
 在 PowerShell 中运行以下命令。最后三行会依次输出下一步要用的 Node 路径、采集脚本路径和前端目录。
 
@@ -149,7 +153,8 @@ T3 可以直接提供上下文占用和窗口上限。要拆分构成，还需�
 
 ## 更新与排查
 
-- **更新插件**。在 **偏好设置 → 数据与维护** 点击 **检查更新**，发现新版本后再次点击安装。更新器比较官方 HTTPS 仓库 `main` 分支的版本号，只在本地 `main` 工作区干净且可以快进时安装。安装后重新加载前端。如果采集脚本有变化，待空闲时重启受管 MCP 服务。
+- **更新插件**。在 **偏好设置 → 数据与维护** 点击 **一键更新**。有稳定版时会自动安装，在本机重建前端，切换监控面板和采集 Worker，保留聊天页和输入草稿。Git 安装要求官方 main 分支干净且能快进到发布标签。ZIP 安装会校验 GitHub 附件的 SHA-256 和受管文件清单，遇到本地修改即停止。
+- **从 v0.1.1 迁移**。先用旧版按钮检查并确认升级，再重新加载前端，待会话空闲时重新连接一次 t3-monitor 服务。之后常规面板更新无需重载聊天页。
 - **T3 升级后胶囊消失**。采集器会检测默认安装位置的前端变化并重新构建。若输出 `native fallback`（退出码 2），表示无法唯一识别挂载位置，当前使用原生界面。请确认安装路径及构建输出。
 - **插件更新后构建失败**。更新器会保留上次可用的前端。再次检查更新可以重试构建。
 - **胶囊可见但没有数据**。确认已启动会话，且当前环境的 `t3-monitor` 正在运行。仅打开桌面应用时，采集器可能尚未启动。仅在采集器停止时，可运行 `node scripts/watch.mjs --once` 手动刷新一次。

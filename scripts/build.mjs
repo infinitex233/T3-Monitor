@@ -70,7 +70,7 @@ if (patched) {
   const map = JSON.stringify({ imports: { ['/' + chatAsset]: '/' + entry } });
   html = html.replace('<head>', '<head><script type="importmap">' + map +
     '</script><script type="module" src="/' + bundle + '/src/escape.js"></script>');
-  fs.writeFileSync(path.join(out, entry), patched.replace('../monitor/src/host.js','../'+bundle+'/src/host.js'));
+  fs.writeFileSync(path.join(out, entry), patched.replace('../monitor/src/bridge.js','../'+bundle+'/src/bridge.js'));
 }
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE'));
 fs.copyFileSync(path.join(root, 'third-party', 'T3-Code-MIT.txt'), path.join(out, 'LICENSE-T3'));
@@ -90,7 +90,7 @@ const css = styles.map(name => fs.readFileSync(path.join(root, 'src', 'styles', 
 fs.writeFileSync(path.join(target, 'styles.js'), 'export default ' + JSON.stringify(css));
 const monitorPort=Number(process.env.T3_MONITOR_PORT || 43187);
 if (!Number.isInteger(monitorPort) || monitorPort<1 || monitorPort>65535) throw new Error('Invalid monitor port');
-fs.writeFileSync(path.join(target,'package.json'),JSON.stringify({version:pluginVersion,type:'module',monitorPort}));
+fs.writeFileSync(path.join(target,'package.json'),JSON.stringify({version:pluginVersion,type:'module',monitorPort,bundle}));
 fs.cpSync(target,path.join(out,bundle),{recursive:true});
 // Preserve only the locally generated snapshots during a frontend exchange.
 // Never include the database or the telemetry receiver in the web bundle.
@@ -124,5 +124,8 @@ try {
   if (fs.existsSync(old)) fs.renameSync(old,destDir);
   throw error;
 }
-if (fs.existsSync(old)) fs.rmSync(old,{recursive:true});
+// The new frontend is already live. A delayed Windows file unlock must not
+// cause the installer to roll back only the source tree.
+try { if (fs.existsSync(old)) fs.rmSync(old,{recursive:true,maxRetries:3}); }
+catch { console.warn('Previous frontend cleanup deferred until the next build'); }
 console.log('T3 Code',version,patched?'composer monitor':'native fallback',destDir);

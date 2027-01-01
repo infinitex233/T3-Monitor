@@ -1,6 +1,6 @@
 {
   "name": "t3-monitor",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-only",
@@ -9,6 +9,7 @@
     "start": "node scripts/watch.mjs",
     "sync:agy": "node scripts/sync-agy.mjs",
     "build": "node scripts/build.mjs",
+    "release:pack": "node scripts/pack-release.mjs",
     "test": "node --test test/*.test.mjs"
   }
 }
