@@ -108,6 +108,8 @@ Set these environment variables on the MCP server as needed for a non-default pr
 | Cache | Share of session input tokens read from cache. |
 | Cost | Reported costs take precedence. If any request lacks a price, the session total stays unknown. Hover for the priced subtotal and the number of missing prices. |
 
+For long conversations, the monitor matches earlier turns from local history by ID. While history is loading or has a gap, all four summary values show **—**. You can still inspect individual requests. Hover over a dash to see why the value is unavailable, or over Cost to see any known subtotal.
+
 <details>
 <summary>Why can a historical session show a context total without a full breakdown?</summary>
 

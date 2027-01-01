@@ -143,6 +143,7 @@ export function watchThreads(ref) {
           const key=child.childThreadId;
           if (!key) continue;
           nextIds.add(key);
+          child.historyPending=!native.checked(key);
           child.requests=native.records(key);
           child.thread={id:key,title:child.role,modelSelection:child.modelSelection};
           let sub=childAtoms.get(key);
@@ -166,7 +167,7 @@ export function watchThreads(ref) {
           watching.add(key);
           child.projection=sub?.projection;
         }
-        return {threadId:id,requests:native.records(id),projection,children};
+        return {threadId:id,historyPending:!native.checked(id),requests:native.records(id),projection,children};
       }
       const current=family(route,(activeAtom && registry.get(activeAtom)?.projection) || snapshot.projection);
       const other=selected && {...family(selected,registry.get(selectedAtom)?.projection),

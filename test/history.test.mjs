@@ -83,6 +83,10 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   assert.equal(update().failed,0);
   assert.equal(read('index').a.stepCount,2);
   assert.equal(read(hash('a')).$history.length,1);
+  assert.equal(read('index').a.ledger,true);
+  assert.equal(read('index').a.child,undefined);
+  assert.deepEqual(read(hash('a')).$turns.map(t=>t.id),['v2']);
+  assert.equal(imported().totalTokens,340);
   assert.equal(read(hash('a')).$history[0].historyProviderId,undefined);
   assert.equal(read(hash('a')).v2[0].nativeTtftSec,null);
   store.record('abc',{start,end:start+5400,ttft:1000,input:100,cache:15,output:70});
@@ -126,7 +130,12 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   provider.exec('UPDATE threads SET tokens_used=999');
   assert.equal(update().failed,0);
   assert.equal(read('index').a.stepCount,1);
-  assert.deepEqual(Object.keys(read(hash('a'))),['v3']);
+  assert.deepEqual(Object.keys(read(hash('a'))),['v3','$turns']);
+  const dedup=read(hash('a'));
+  assert.deepEqual(dedup.$turns[0].duplicateIds,['duplicate']);
+  assert.equal(conversation({threadId:'a',projection:{thread:{id:'a'},providerTurns:[{id:'duplicate'}]},
+    requests:dedup}).stepCount,1);
+  assert.ok(!JSON.stringify(dedup.$turns).includes('final'));
   assert.ok(Object.values(read(hash('a'))).every(Array.isArray));
   assert.equal(total(),170);
   // Claude continuation keeps exactly the two earlier requests.
@@ -152,8 +161,8 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   const verifyClaude=()=>{
     assert.equal(update().failed,0);
     const rows=read(hash('b'));
-    assert.deepEqual(Object.keys(rows),['early','v4']);
-    assert.deepEqual(Object.values(rows).flat().map(s=>s.createdAtMs),[start+10000,start+30000]);
+    assert.deepEqual(rows.$turns.map(t=>t.id),['early','v4']);
+    assert.deepEqual([...rows.early,...rows.v4].map(s=>s.createdAtMs),[start+10000,start+30000]);
     assert.equal(read('index').b.stepCount,2);
   };
   verifyClaude();
@@ -196,6 +205,32 @@ test('legacy migration, compressed lookup, continuation and late timing after re
     INSERT INTO orchestration_v2_projection_turn_items VALUES('child','compaction','completed','other',2,'2026-12-01T00:00:50Z','{}')`);
   update();
   assert.equal(read(hash('child')).$turns[0].contextResetAt,start+35000);
+  // A parent without a native reader must also survive paging and a cold restart.
+  db.exec(`UPDATE orchestration_v2_projection_threads SET payload_json=json_remove(payload_json,'$.lineage')
+    WHERE thread_id='child'`);
+  update=collector(out,store);
+  assert.equal(update().failed,0);
+  const parent=read(hash('child'));
+  assert.equal(read('index').child.ledger,true);
+  assert.equal(read('index').child.child,undefined);
+  assert.equal(read('index').child.native,false);
+  assert.equal(parent.$turns[0].contextResetAt,start+35000);
+  assert.equal(parent.$turns[0].effort,'high');
+  assert.ok(!JSON.stringify(parent).includes('hidden'));
+  assert.equal(conversation({threadId:'child',requests:parent,
+    projection:{thread:{id:'child'},providerTurns:[]}}).totalTokens,185);
+  fs.unlinkSync(path.join(out,hash('local'),hash('child')+'.json'));
+  update=collector(out,store);
+  assert.equal(update().failed,0);
+  assert.deepEqual(read(hash('child')),parent);
+  // A thin live row can provide a model name without the multi-model usage.
+  db.exec(`UPDATE orchestration_v2_projection_provider_turns SET payload_json=json_set(payload_json,
+    '$.turnTokenUsage.cachedInputTokens',5,'$.turnTokenUsage.models',json_array('one','two')) WHERE thread_id='child'`);
+  assert.equal(update().failed,0);
+  const multi=read(hash('child'));
+  assert.equal(multi.$turns[0].turnTokenUsage.multiModel,true);
+  assert.equal(conversation({threadId:'child',requests:multi,projection:{thread:{id:'child'},
+    providerTurns:[{id:'v5',model:'gpt-6.3-astra'}]}}).sessionCostUsd,null);
   db.exec("UPDATE orchestration_v2_projection_threads SET archived_at='now'");
   update();
   assert.deepEqual(read('index'),{});

@@ -4,7 +4,12 @@
  */
 
 export const I18N_MESSAGES_EN_US = Object.freeze({
-  'ovSummary.missingPrices': '{count} unpriced records, known subtotal {amount}',
+  'ovSummary.loading': 'Loading session history',
+  'ovSummary.incomplete': 'Session summary unavailable because history is incomplete',
+  'ovSummary.noTiming': 'No valid timing samples yet',
+  'ovSummary.noCache': 'Missing input or cache counts',
+  'ovSummary.missingPrices': 'Unpriced records: {count}',
+  'ovSummary.subtotal': 'Known subtotal {amount}',
   'header.noHistory': 'No verifiable request history available locally',
   'header.legacyTurns': '{count} turns',
   'ttft.history': 'Historical timing',

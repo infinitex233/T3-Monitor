@@ -5,7 +5,12 @@
 
 export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'ttft.history': '历史计时',
-  'ovSummary.missingPrices': '{count} 条记录缺少价格，已知费用 {amount}',
+  'ovSummary.loading': '正在加载会话历史',
+  'ovSummary.incomplete': '会话历史不完整，暂时无法汇总',
+  'ovSummary.noTiming': '暂无有效计时样本',
+  'ovSummary.noCache': '缺少可核验的输入量或缓存数据',
+  'ovSummary.missingPrices': '{count} 条记录无法计价',
+  'ovSummary.subtotal': '已计价小计 {amount}',
   'header.noHistory': '本地缺少可核验的请求明细',
   'header.legacyTurns': '{count}轮',
   'ctx.localEstimate': '按本机记录估算分类，合计与实际输入 Token 数一致，缺失部分归入未分类',

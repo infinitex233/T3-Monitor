@@ -9,7 +9,7 @@ export function nativeHistory(environmentId, ids, changed) {
   let cache=new Map(),checked=new Set();
   const controller=new AbortController();
   let index={},base,loading=false,timer,previous='',pending=false;
-  const available=info=>info?.native || info?.child;
+  const available=info=>info?.native || info?.ledger || info?.child;
   async function get(file, revision=Date.now()) {
     const response=await fetch(new URL(base+file+'.json?revision='+encodeURIComponent(revision),import.meta.url),{
       cache:'no-store',signal:controller.signal,credentials:'same-origin'});

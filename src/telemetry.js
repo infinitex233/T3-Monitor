@@ -79,7 +79,7 @@ export function validTurns(p, agent, coverage) {
 
 // The host can page in only a suffix. Join by T3 turn ID before applying the
 // host's exclusions so a stale local row cannot resurrect a discarded turn.
-function childProjection(id,host,local) {
+function mergedProjection(id,host,local) {
   if (!local?.length) return host;
   const thread={id,activeProviderThreadId:local[0].activeProviderThreadId,...host?.thread};
   const coldResetAt=thread.activeProviderThreadId===local[0].activeProviderThreadId
@@ -88,11 +88,16 @@ function childProjection(id,host,local) {
   const rollback=host.runs?.some(r=>r.status==='rolled_back');
   const known=new Map(local.map(t=>[t.id,t]));
   const merged=new Map();
+  const duplicates=new Set();
   for (const t of local) {
     // Older snapshots lack run identity. Never guess across a rollback.
-    if (!rollback || t.runId || host.attempts?.some(a=>a.id===t.runAttemptId)) merged.set(t.id,t);
+    if (!rollback || t.runId || host.attempts?.some(a=>a.id===t.runAttemptId)) {
+      merged.set(t.id,t);
+      for (const alias of t.duplicateIds || []) duplicates.add(alias);
+    }
   }
   for (const t of host.providerTurns || []) {
+    if (duplicates.has(t.id)) continue;
     const prior=known.get(t.id);
     merged.set(t.id,prior ? {...prior,...t,tokenUsage:t.tokenUsage ?? prior.tokenUsage,
       turnTokenUsage:t.turnTokenUsage ?? prior.turnTokenUsage} : t);
@@ -107,7 +112,7 @@ export function childSnapshotReady(host,local,agent) {
   if (agent?.excludedTasks && local.some(t=>!t.delegatedTaskId && t.runOrdinal!==1)) return false;
   if (!host) return true;
   if (host.thread?.activeProviderThreadId && host.thread.activeProviderThreadId!==local[0].activeProviderThreadId) return false;
-  const turns=validTurns(childProjection(host.thread.id,host,local),agent);
+  const turns=validTurns(mergedProjection(host.thread.id,host,local),agent);
   const coldTurns=validTurns({providerTurns:local},agent);
   const byId=new Map(coldTurns.map(t=>[t.id,t]));
   if (turns.length!==byId.size) return false;
@@ -126,7 +131,7 @@ export function childSnapshotReady(host,local,agent) {
     const cold=byId.get(t.id);
     if (!cold || (t.status && cold.status!==t.status)) return false;
     const models=t.turnTokenUsage?.models;
-    const model=models?.length>1 ? '—' : t.model || models?.[0];
+    const model=t.turnTokenUsage?.multiModel || models?.length>1 ? '—' : t.model || models?.[0];
     const selected=runs.get(attempts.get(t.runAttemptId) ?? t.runId);
     const effort=runEffort(selected);
     if ((model && cold.model!==model) || (selected?.model && selected.model!==cold.selectedModel) ||
@@ -178,7 +183,8 @@ function requestSteps(turn, records, cascadeId, model, selection) {
       ttftSec,nativeTtftSec:ttftSec,ttftSource:native?.ttftSource,
       totalDurationSec:native?.totalDurationSec ?? (start && end>start ? (end-start)/1000 : null),
       tokPerSec:metric?.value ?? null,selectedSpeedReason:metric?.reason || (!metric ? 'missing_ttft' : null),
-      cacheKnown:!input || Number.isFinite(u?.cachedInputTokens),
+      cacheKnown:u?.inputTokens===0 || (input>0 && Number.isSafeInteger(u?.cachedInputTokens) &&
+        u.cachedInputTokens>=0 && u.cachedInputTokens<=input),
       cacheHitPct:pct(u?.cachedInputTokens,input),agentId:'main',isMain:true};
   });
   if (detailed) memo.set(records, {turn:turn.id,cascadeId,status:turn.status,model,selectedModel,selectedEffort,rows});
@@ -207,10 +213,24 @@ function contextRecords(projection, turn, records) {
   return records[0].createdAtMs>=resetAt ? records : records.filter(r=>r.createdAtMs>=resetAt);
 }
 
-function agentConversation({thread,threadId,projection,context,requests={},directory}, now, agent, familySamples) {
+// Session totals and timing statistics must describe the same history.
+// Per-request measurements and priced subtotals remain available during gaps.
+function sessionMetrics(total,samples,incomplete,cacheMissing) {
+  const eligible=incomplete ? [] : samples;
+  const speedSummary=summarizeSpeed(eligible.map(forSpeed));
+  const ttftSummary=summarizeTtft(eligible.filter(s=>s.ttftSource!=='unavailable'));
+  return {
+    incomplete,cacheMissing,speedSummary,avgTokPerSec:speedSummary.avgTokPerSec,ttftSummary,
+    sessionCostUsd:!incomplete && total.calls && !total.unpricedCalls ? total.costUsd : null,
+    sessionUnpricedCalls:total.unpricedCalls,
+    sessionCacheHitPct:!incomplete && !cacheMissing ? total.cacheHitPct ?? null : null,
+  };
+}
+
+function agentConversation({thread,threadId,projection,context,requests={},directory,historyPending=false}, now, agent, familySamples) {
   const cascadeId=thread?.id || threadId || '';
   const host=projection?.thread?.id===cascadeId ? projection : null;
-  const p=childProjection(cascadeId,host,requests.$turns);
+  const p=mergedProjection(cascadeId,host,requests.$turns);
   const coverage={removed:new Set(),uncertain:false};
   const turns=validTurns(p,agent,coverage);
   const history=requests.$history;
@@ -223,7 +243,7 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
   let contextTurn, measuredTurn, reconciled, folded=0;
   for (const turn of turns) {
     const models=turn.turnTokenUsage?.models;
-    const model=models?.length>1 ? '—' : turn.model || models?.[0] || '—';
+    const model=turn.turnTokenUsage?.multiModel || models?.length>1 ? '—' : turn.model || models?.[0] || '—';
     const rows=requestSteps(turn,requests[turn.id],cascadeId,model,byAttempt.get(turn.runAttemptId));
     if (!p.thread.activeProviderThreadId || turn.providerThreadId===p.thread.activeProviderThreadId) {
       if (turn.providerThreadId!==contextTurn?.providerThreadId) measuredTurn=undefined;
@@ -240,8 +260,6 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
   steps.sort((a,b)=>b.createdAtMs-a.createdAtMs || b.stepIndex-a.stepIndex);
   const last=steps[0], total=empty();
   for (const step of steps) add(total,{...step,calls:1,unpricedCalls:Number(step.costUsd==null)});
-  const speedSummary=summarizeSpeed(samples.map(forSpeed));
-  const ttftSummary=summarizeTtft(samples.filter(s=>s.ttftSource!=='unavailable'));
   if (familySamples) for (const sample of samples) familySamples.push(sample);
   const isRunning=agent?.isRunning ?? !!(thread?.isRunning || ['preparing','starting','running','waiting'].includes(thread?.activityRunStatus || thread?.status) ||
     turns.some(t=>t.status==='running') || thread?.latestRun?.status==='running');
@@ -271,7 +289,6 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
       records.reduce((sum,r)=>sum+r.inputTokens+r.cacheReadTokens,0)<owner.turnTokenUsage.inputTokens));
   const window=contextWindow(ctx,records,syncing);
   const used=window.totalTokens,max=window.limitTokens;
-  const unpriced=total.unpricedCalls;
   // The index counts native requests. A reconciled turn fallback replaces
   // several requests with one row, without creating a gap in the history.
   const indexed=agent?.stepCount ?? directory?.get(cascadeId)?.stepCount ?? thread?.stepCount;
@@ -284,7 +301,7 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
       coverage.uncertain=true;
     }
   }
-  const incomplete=coverage.uncertain || expected>steps.length;
+  const incomplete=historyPending || coverage.uncertain || expected>steps.length;
   const stepCount=coverage.uncertain ? steps.length || undefined :
     expected>steps.length ? expected : p && (steps.length || !p.messages?.length) ? steps.length : thread?.stepCount;
   const recent=steps.find(s=>s.tokPerSec && s.modelUpstream===last.modelUpstream &&
@@ -298,16 +315,14 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
     activeBaseModelShort:last?.modelSummary.modelShort,
     activeBaseModelLabel:last?.modelSummary.modelLabel,
     activeModelUpstream:last?.modelUpstream,
-    incomplete,stepCount,
+    historyPending,stepCount,
     recentSteps:steps,latestTokPerSec:isRunning && recent!==last ? null : last?.tokPerSec ?? null,
     lastKnownTokPerSec:isRunning ? recent?.tokPerSec ?? null : null,
     latestTtftSec:last?.ttftSec ?? null,
-    avgTokPerSec:speedSummary.avgTokPerSec,speedSummary,ttftSummary,
+    ...sessionMetrics(total,samples,incomplete,steps.some(s=>!s.cacheKnown)),
     latestSpeedReason:last?.selectedSpeedReason,
-    latestStepCostUsd:last?.costUsd ?? null,sessionCostUsd:steps.length && !unpriced && !incomplete ? total.costUsd : null,
-    sessionUnpricedCalls:unpriced,hasReportedUsage:steps.some(s=>s.usageKnown || s.totalTokens>0),
+    latestStepCostUsd:last?.costUsd ?? null,hasReportedUsage:steps.some(s=>s.usageKnown || s.totalTokens>0),
     latestCacheHitPct:last?.cacheHitPct ?? pct(ctx?.cachedInputTokens,ctx?.inputTokens),
-    sessionCacheHitPct:incomplete || steps.some(s=>s.cacheHitPct==null && s.inputTokens>0) ? null : total.cacheHitPct,
     latestPromptTokens:ctx?.inputTokens ?? (last?.granularity==='request'?last.inputTokens+last.cacheReadTokens:null),
     context:window,contextUsedPct:used==null?null:pct(used,max),
     mainActivity:isRunning ? activity(thread,p,
@@ -321,11 +336,11 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
 const completedChildren=new WeakMap();
 function childConversation(child, now, samples) {
   const {cascadeId,requests,projection,thread,...meta}=child;
-  const cacheable=!child.isRunning && !projection && !child.excludedTasks && requests?.$turns?.length;
+  const cacheable=!child.historyPending && !child.isRunning && !projection && !child.excludedTasks && requests?.$turns?.length;
   let saved=cacheable && completedChildren.get(requests);
   if (!saved || saved.unit.cascadeId!==cascadeId || saved.unit.index!==child.index || saved.expected!==child.stepCount) {
     const rows=[];
-    const unit=agentConversation({threadId:cascadeId,thread,projection,requests},now,child,rows);
+    const unit=agentConversation({threadId:cascadeId,thread,projection,requests,historyPending:child.historyPending},now,child,rows);
     saved={unit,rows,expected:child.stepCount};
     if (cacheable) completedChildren.set(requests,saved);
   }
@@ -357,12 +372,11 @@ export function conversation(snapshot, now=Date.now()) {
   const latest=list=>list.reduce((a,b)=>(b.recentSteps[0]?.createdAtMs || b.startedAtMs || 0)>
     (a.recentSteps[0]?.createdAtMs || a.startedAtMs || 0)?b:a);
   const active=latest(main.isRunning ? [main,...running] : running.length ? running : agents);
-  const speedSummary=summarizeSpeed(samples.map(forSpeed));
-  const ttftSummary=summarizeTtft(samples.filter(s=>s.ttftSource!=='unavailable'));
   const stepCount=agents.reduce((n,a)=>n+(a.stepCount || 0),0);
   const incomplete=agents.some(a=>a.incomplete || a.loading || a.stepCount>a.recentSteps.length);
   const aggregated={
-    ...total,cascadeId:id,agentId:'all',agentKind:'all',stepCount,incomplete,isRunning:main.isRunning || running.length>0,
+    ...total,cascadeId:id,agentId:'all',agentKind:'all',stepCount,isRunning:main.isRunning || running.length>0,
+    historyPending:agents.some(a=>a.historyPending),
     activeAgentId:active.agentId,activeAgentKind:active.agentKind,activeAgentOrdinal:active.index,
     activeBaseModelLabel:active.activeBaseModelLabel,activeBaseModelShort:active.activeBaseModelShort,
     activeModelUpstream:active.activeModelUpstream,context:active.context,
@@ -370,10 +384,7 @@ export function conversation(snapshot, now=Date.now()) {
     latestTtftSec:active.latestTtftSec,latestSpeedReason:active.latestSpeedReason,
     latestStepCostUsd:active.latestStepCostUsd,latestPromptTokens:active.latestPromptTokens,
     latestCacheHitPct:active.latestCacheHitPct,hasReportedUsage:agents.some(a=>a.hasReportedUsage),
-    sessionCostUsd:!incomplete && total.calls && !total.unpricedCalls ? total.costUsd : null,
-    sessionUnpricedCalls:total.unpricedCalls,sessionCacheHitPct:incomplete ||
-      agents.some(a=>a.inputTokens>0 && a.sessionCacheHitPct==null) ? null : total.cacheHitPct,
-    speedSummary,avgTokPerSec:speedSummary.avgTokPerSec,ttftSummary,
+    ...sessionMetrics(total,samples,incomplete,agents.some(a=>a.cacheMissing)),
   };
   return {...main,agents,aggregated,subagents,hasSubagents:true,subagentCount:subagents.length,
     runningSubagentCount:running.length,totalStepCount:stepCount,totalStepsAllAgents:stepCount,

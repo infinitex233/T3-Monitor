@@ -71,11 +71,10 @@ const query = (hasLineage,hasRuns) => `SELECT t.thread_id tid, t.provider_turn_i
    json_extract(r.payload_json,'$.ordinal') runOrdinal,
    json_extract(r.payload_json,'$.modelSelection.model') selectedModel,
    json_extract(r.payload_json,'$.modelSelection.options') runOptions,` : ''}
- ${hasLineage ? `CASE WHEN json_extract(h.payload_json,'$.lineage.relationshipToParent')='subagent'
-   AND coalesce(json_extract(h.payload_json,'$.lineage.sideChat'),0)=0
-   THEN coalesce(json_extract(t.payload_json,'$.tokenUsage'),'{}') END` : 'NULL'} childContext,
- ${hasLineage ? `CASE WHEN json_extract(h.payload_json,'$.lineage.relationshipToParent')='subagent'
-   AND t.provider_thread_id=json_extract(h.payload_json,'$.activeProviderThreadId')
+ json_extract(t.payload_json,'$.tokenUsage') turnContext,
+ ${hasLineage ? `(json_extract(h.payload_json,'$.lineage.relationshipToParent')='subagent'
+   AND coalesce(json_extract(h.payload_json,'$.lineage.sideChat'),0)=0)` : 'NULL'} child,
+ ${hasLineage ? `CASE WHEN t.provider_thread_id=json_extract(h.payload_json,'$.activeProviderThreadId')
    THEN json_extract(p.payload_json,'$.contextUsage') END` : 'NULL'} providerContext,
  (r.status IS 'rolled_back' OR json_extract(t.payload_json,'$.promptDropped') IS 1
    OR json_extract(t.payload_json,'$.turnTokenUsage.localCommand') IS 1) excluded
@@ -103,9 +102,9 @@ function oldRecords(dir,key) {
   catch { return {}; }
 }
 
-// ChatView may never open a child. Publish only turn counters and identifiers
-// alongside its requests, so the frontend can still reconcile each turn.
-function childTurns(turns) {
+// ChatView pages the parent too. Keep a local ledger of T3 turn IDs and
+// counters so a partial projection can still join every verified request.
+function turnLedger(turns) {
   const counters = value => {
     const result={};
     for (const k of ['inputTokens','cachedInputTokens','outputTokens','reasoningTokens',
@@ -127,9 +126,11 @@ function childTurns(turns) {
       runAttemptId:t.attemptId,runId:t.runId,delegatedTaskId:t.taskId ?? undefined,
       runOrdinal:t.runOrdinal,selectedModel,effort:t.effort,
       model:typeof model==='string' ? model : undefined,
-      tokenUsage:counters(JSON.parse(t.childContext || '{}')),
+      duplicateIds:t.duplicateIds,
+      tokenUsage:counters(JSON.parse(t.turnContext || '{}')),
       providerContext:t===active && t.providerContext ? counters(JSON.parse(t.providerContext)) : undefined,
-      turnTokenUsage:{...counters(usage),usageStatus:usage?.usageStatus==='complete'?'complete':'partial'}};
+      turnTokenUsage:{...counters(usage),multiModel:models.length>1 || undefined,
+        usageStatus:usage?.usageStatus==='complete'?'complete':'partial'}};
   });
 }
 
@@ -137,7 +138,8 @@ function summarize(turns,records,json,count=turns.find(t=>t.imported)?.legacyTur
   const stepCount=turns.reduce((n,t)=>n+(records[t.id]?.length||(t.imported?0:1)),0)||null;
   const legacyTurns=!stepCount && Number.isSafeInteger(count) && count>0 ? count : undefined;
   return {stepCount,legacyTurns,revision:hash(json).slice(0,18),
-    native:turns.some(t=>records[t.id]?.length>0),child:records.$turns?.length ? true : undefined};
+    native:turns.some(t=>records[t.id]?.length>0),child:turns.some(t=>t.child) || undefined,
+    ledger:records.$turns?.length ? true : undefined};
 }
 
 export function collector(output = local,store=measurements()) {
@@ -164,7 +166,7 @@ export function collector(output = local,store=measurements()) {
         WHERE thread_id=? AND type IN ('compaction','context_compaction') AND status='completed'
         AND (provider_thread_id=? OR provider_thread_id IS NULL) ORDER BY ordinal DESC LIMIT 1`);
       for (const row of raw) {
-        if (row.childContext!=null && row.runOptions) {
+        if (row.runOptions) {
           try { row.effort=runEffort({options:JSON.parse(row.runOptions)}) || undefined; }
           catch { /* A malformed option is not a measurement. */ }
         }
@@ -177,8 +179,18 @@ export function collector(output = local,store=measurements()) {
         if (next) r.historyUntil=r.turn && r.turn===next.turn ? next.historyUntil : next.start;
         nextClaude.set(r.session,r);
       }
-      const rows = distinctTurns(raw.filter(r=>!r.excluded),r=>r.session && r.turn &&
-        JSON.stringify([r.tid,r.driver,r.session,r.turn]));
+      const eligible=raw.filter(r=>!r.excluded);
+      const nativeKey=r=>r.session && r.turn && JSON.stringify([r.tid,r.driver,r.session,r.turn]);
+      const rows=distinctTurns(eligible,nativeKey);
+      if (rows.length!==eligible.length) {
+        // A retry may be the only reference visible on the current page.
+        // Link aliases by T3 ID without sending native identities to the UI.
+        const canonical=new Map(rows.map(r=>[nativeKey(r),r]));
+        for (const r of eligible) {
+          const key=nativeKey(r),keep=key && canonical.get(key);
+          if (keep && keep!==r) (keep.duplicateIds??=[]).push(r.id);
+        }
+      }
       try { rows.push(...importedThreads(database,rows)); }
       catch (error) { console.warn('Legacy history unavailable',error.code); }
       const versions=store.versions();
@@ -224,11 +236,11 @@ export function collector(output = local,store=measurements()) {
       for (const [tid,turns] of groups) {
         const key = hash(tid);
         const first=turns[0];
-        if (reset && first.childContext!=null && first.activeProviderThreadId) {
+        if (reset && !first.imported && first.activeProviderThreadId) {
           const item=reset.get(tid,first.activeProviderThreadId);
           if (item) first.contextResetAt=Date.parse(item.stamp) || 0;
         }
-        const signature = hash(JSON.stringify([11,turns,turns.map(t=>[stamps.get(t.session),
+        const signature = hash(JSON.stringify([12,turns,turns.map(t=>[stamps.get(t.session),
           t.session && versions.get(hash(t.session))])]));
         const prev = last.get(key);
         if (prev && prev.signature===signature) {
@@ -240,7 +252,7 @@ export function collector(output = local,store=measurements()) {
           const {$legacyTurns,...records}=JSON.parse(saved.records);
           const json=JSON.stringify(records);
           const summary=summarize(turns,records,json,$legacyTurns);
-          if (summary.native || summary.child) atomic(path.join(dir,key+'.json'),json);
+          if (summary.native || summary.ledger) atomic(path.join(dir,key+'.json'),json);
           index[tid]=summary;
           last.set(key,{signature,summary});
           continue;
@@ -333,13 +345,13 @@ export function collector(output = local,store=measurements()) {
           else index[tid]={stepCount:steps||null,native:false};
           continue;
         }
-        if (turns.some(t=>t.childContext!=null)) details.$turns=childTurns(turns);
+        if (turns.some(t=>!t.imported)) details.$turns=turnLedger(turns);
         const json=JSON.stringify(details),summary=summarize(turns,details,json,legacyTurns);
         // Keep fallback counts in the private cache and index only. Every
         // property of a published request snapshot must be a request array.
         const cached=summary.legacyTurns ? JSON.stringify({$legacyTurns:summary.legacyTurns}) : json;
         if (saved?.records!==cached || saved.signature!==signature) store.save(key,signature,cached);
-        if (prev?.summary.revision!==summary.revision && (summary.native || summary.child || prev?.summary.native || prev?.summary.child))
+        if (prev?.summary.revision!==summary.revision && (summary.native || summary.ledger || prev?.summary.native || prev?.summary.ledger))
           atomic(path.join(dir,key+'.json'),json);
         index[tid]=summary;
         last.set(key,{signature,summary});

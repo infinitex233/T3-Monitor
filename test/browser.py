@@ -115,7 +115,7 @@ window.watchFamily=()=>{
   };
   window.closeFamily=()=>{dispose();window.fetch=originalFetch;Date.now=realNow;return callbacks.size};
 };
-window.showSummary=(count=0,subs=0,modelKey='auto/gpt-6.3-astra')=>{
+window.showSummary=(count=0,subs=0,modelKey='auto/gpt-6.3-astra',history='ready')=>{
   const directory=new Map(Array.from({length:count},(_,i)=>['bg'+i,
     {cascadeId:'bg'+i,isRunning:true,runningSubagentCount:i===0?subs:0}]));
   const row=(offset,cache,out,ttft,seconds)=>({
@@ -124,9 +124,12 @@ window.showSummary=(count=0,subs=0,modelKey='auto/gpt-6.3-astra')=>{
     measurementVersion:MEASUREMENT_VERSION,isComplete:true,speedSampleEligible:true,
     totalDurationSec:ttft+seconds,nativeTtftSec:ttft,totalTokPerSec:out/seconds
   });
-  acceptThread({directory,thread:{id:'A'},environmentId:'test',context:{usedTokens:10600,maxTokens:50000},
-    requests:{t:[row(20000,6000,200,2,5),row(10000,9000,600,4,3)]},
-    projection:{thread:{id:'A'},providerTurns:[{id:'t',status:'completed',startedAt:now-20000}]}});
+  const turns=[{id:'old',status:'completed',startedAt:now-20000},{id:'t',status:'completed',startedAt:now-10000}];
+  const requests={t:[row(10000,9000,600,4,3)]};
+  if (history==='ready') Object.assign(requests,{$turns:turns,old:[row(20000,6000,200,2,5)]});
+  acceptThread({directory,thread:{id:'A',stepCount:2},historyPending:history==='loading',
+    environmentId:'test',context:{usedTokens:10600,maxTokens:50000},requests,
+    projection:{thread:{id:'A'},providerTurns:turns.slice(-1)}});
 };
 window.showBreakdown=(input,localInput)=>{
   const reply=250, cached=8000, id='A';
@@ -354,8 +357,14 @@ with sync_playwright() as p:
         }""",columns)
     check_summary_layout(4)
     expect(summary_labels).to_have_text(['速度','首字','缓存','费用'])
-    page.evaluate('showSummary()')
     values=summary.locator('.cell-num')
+    for state,hint in [('loading','正在加载会话历史'),('gap','会话历史不完整')]:
+        page.evaluate("state=>showSummary(0,0,undefined,state)",state)
+        expect(values).to_have_text(['—']*4)
+        expect(summary.locator('.cell-value').first).to_have_attribute('title',re.compile(hint))
+        expect(summary.locator('.cell-value').last).to_have_attribute('title',re.compile('已计价小计'))
+    page.evaluate('showSummary()')
+    expect(summary.locator('.cell-value[title]')).to_have_count(0)
     expect(values.nth(0)).to_have_text('120')
     expect(values.nth(1)).to_have_text('3.0')
     expect(values.nth(2)).to_have_text('75%')

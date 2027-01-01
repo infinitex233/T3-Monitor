@@ -300,12 +300,90 @@ test('the current route checks the main index and counts a rejected native batch
   assert.ok(folded.aggregated.sessionCostUsd>0);
 });
 
+test('a paged 21-turn parent restores all four metrics alongside a reused child',()=>{
+  const turns=Array.from({length:21},(_,i)=>({id:'p'+i,status:'completed',startedAt:1000+i*100,
+    providerThreadId:'pt',runId:'run'+i,turnTokenUsage:{usageStatus:'complete',
+      inputTokens:200,cachedInputTokens:i<10?160:40,outputTokens:i<10?200:800}}));
+  const requests={$turns:turns};
+  for (const [i,t] of turns.entries()) requests[t.id]=[0,1].map(j=>({
+    ...row(t.startedAt+j,i<10?20:80,i<10?1:3,i<10?80:20),speedSampleEligible:i<19}));
+  const root={id:'root',activeProviderThreadId:'pt'};
+  const projection={thread:root,providerTurns:turns.slice(-11),subagents:[
+    {...task,status:'completed'},{...task,id:'reuse',startedAt:200,status:'completed'}]};
+  const directory=threadDirectory([root,shell],{root:{stepCount:42},child:{stepCount:1}});
+  const children=subagentRows(projection,directory);
+  children[0].requests={$turns:[{id:'c',status:'completed',startedAt:50}],c:[row(50,60,5,50)]};
+  const read=()=>conversation({threadId:'root',projection,requests,directory,children});
+  const restored=read();
+  assert.equal(restored.recentSteps.length,42);
+  assert.equal(restored.subagentCount,1);
+  assert.equal(restored.aggregated.stepCount,43);
+  assert.equal(restored.aggregated.incomplete,false);
+  assert.equal(restored.aggregated.avgTokPerSec,20);
+  assert.equal(restored.aggregated.ttftSummary.avgSec,(20+66+5)/43);
+  assert.equal(restored.aggregated.sessionCacheHitPct,2090*100/4300);
+  assert.ok(restored.aggregated.sessionCostUsd>0);
+  projection.providerTurns=turns;
+  assert.deepEqual(read().aggregated,restored.aggregated);
+  projection.providerTurns=turns.slice(-1);
+  projection.runs=[{id:'run0',status:'rolled_back'}];
+  const after=read();
+  assert.equal(after.aggregated.stepCount,41);
+  assert.equal(after.aggregated.incomplete,false);
+  assert.ok(after.aggregated.sessionCostUsd<restored.aggregated.sessionCostUsd);
+  assert.equal(after.aggregated.ttftSummary.sampleCount,41);
+  assert.ok(!after.recentSteps.some(r=>r.turnId==='p0'));
+});
+
+test('a real gap hides session metrics together while retaining detail and the known subtotal',()=>{
+  const projection=detail('root');
+  const snapshot={threadId:'root',projection,requests:{t:[row(100,50,2,30)]},
+    directory:threadDirectory([{id:'root'}],{root:{stepCount:2}})};
+  const partial=conversation(snapshot);
+  assert.equal(partial.incomplete,true);
+  assert.equal(partial.avgTokPerSec,null);
+  assert.equal(partial.ttftSummary.avgSec,null);
+  assert.equal(partial.sessionCacheHitPct,null);
+  assert.equal(partial.sessionCostUsd,null);
+  assert.equal(partial.latestTokPerSec,50);
+  assert.equal(partial.latestTtftSec,2);
+  assert.equal(partial.latestCacheHitPct,30);
+  assert.ok(partial.costUsd>0);
+  const withChild=conversation({...snapshot,children:[{cascadeId:'child',agentId:'child',
+    requests:{$turns:[bill('c',1)]}}]});
+  assert.equal(withChild.aggregated.avgTokPerSec,null);
+  assert.equal(withChild.aggregated.ttftSummary.avgSec,null);
+  snapshot.requests.$turns=[bill('old',1),...projection.providerTurns];
+  assert.equal(conversation({...snapshot,historyPending:true}).incomplete,true);
+  const ready=conversation(snapshot);
+  assert.equal(ready.incomplete,false);
+  assert.equal(ready.avgTokPerSec,50);
+  assert.equal(ready.ttftSummary.avgSec,2);
+  assert.equal(ready.sessionCacheHitPct,15);
+  assert.ok(ready.sessionCostUsd>partial.costUsd);
+});
+
+test('a child missing input counters leaves only cache and cost unknown for the family',()=>{
+  const snapshot={threadId:'root',projection:detail('root'),requests:{t:[row(100,50,2,30)]},
+    children:[{cascadeId:'child',agentId:'child',requests:{$turns:[{id:'c',status:'completed',
+      turnTokenUsage:{usageStatus:'partial',outputTokens:10}}]}}]};
+  const {aggregated,sessionCacheHitPct}=conversation(snapshot);
+  assert.equal(sessionCacheHitPct,30);
+  assert.equal(aggregated.incomplete,false);
+  assert.equal(aggregated.sessionCacheHitPct,null);
+  assert.equal(aggregated.sessionCostUsd,null);
+  assert.equal(aggregated.sessionUnpricedCalls,1);
+  assert.ok(aggregated.costUsd>0);
+  assert.equal(aggregated.avgTokPerSec,50);
+  assert.equal(aggregated.ttftSummary.avgSec,2);
+});
+
 test('a family larger than the former cache remains loaded and is released on navigation',async t=>{
   const {document,fetch}=globalThis;
   globalThis.document={hidden:false,addEventListener(){}};
   const ids=Array.from({length:18},(_,i)=>'child'+i);
   let selected=ids,reads=0;
-  const index=Object.fromEntries(ids.map((id,i)=>[id,{child:true,native:i>0,revision:String(i)}]));
+  const index=Object.fromEntries(ids.map((id,i)=>[id,{ledger:i===0,child:i>0,native:i>1,revision:String(i)}]));
   globalThis.fetch=async url=>{
     if(String(url).includes('index.json')) return Response.json(index);
     reads++;

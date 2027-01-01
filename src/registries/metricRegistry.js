@@ -268,6 +268,8 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
   const settings = cellCtx.settings || {};
   const hasSubagents = Boolean(cellCtx.hasSubagents);
   const hasAnySteps = Number(active.stepCount || 0) > 0;
+  const historyHint = active.historyPending ? t('ovSummary.loading')
+    : active.incomplete ? t('ovSummary.incomplete') : '';
 
   if (metricKey === 'tps') {
     const activeModelDisplay = resolveModelDisplayInfo(active, settings, {
@@ -318,6 +320,7 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
     const avgSpeedTone = hasAnySteps && speed != null ? getSpeedToneClass(speed) : '';
     return {
       key: 'avg_tps',
+      title: historyHint || (speed == null ? t('ovSummary.noTiming') : ''),
       label: t('ovMetric.avg_tps'),
       icon: 'pulse',
       iconSize: 11,
@@ -338,6 +341,7 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
     const ttftTone = hasAvgTtft ? getTtftToneClass(avgTtft) : '';
     return {
       key: 'avg_ttft',
+      title: historyHint || (!hasAvgTtft ? t('ovSummary.noTiming') : ''),
       label: t('ovMetric.avg_ttft'),
       icon: 'clock',
       iconSize: 11,
@@ -356,6 +360,7 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
     const cacheTone = hasAvg ? getCacheToneClass(avgCache, promptTok) : '';
     return {
       key: 'avg_cache',
+      title: historyHint || (!hasAvg ? t('ovSummary.noCache') : ''),
       label: t('ovMetric.avg_cache'),
       icon: 'layers',
       iconSize: 11,
@@ -394,10 +399,14 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
       };
     }
 
+    const amount = formatUsd(active.costUsd, { precise: true });
+    const priced = active.calls > active.sessionUnpricedCalls;
+    const subtotal = priced && sessCost == null ? t('ovSummary.subtotal', { amount }) : '';
+    const missing = active.sessionUnpricedCalls
+      ? t('ovSummary.missingPrices', { count: active.sessionUnpricedCalls }) : '';
     return {
       key: 'session_cost',
-      title:active.sessionUnpricedCalls ? t('ovSummary.missingPrices',{count:active.sessionUnpricedCalls,
-        amount:formatUsd(active.costUsd,{precise:true})}) : '',
+      title: [historyHint, missing, subtotal].filter(Boolean).join(' · '),
       label: t('ovMetric.session_cost'),
       icon: 'dollar',
       iconSize: 12,
