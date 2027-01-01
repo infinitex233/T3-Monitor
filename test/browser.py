@@ -43,7 +43,7 @@ window.longFamily=()=>{
       index:i+1,agentOrdinal:i+1};
   })});
 };
-window.watchFamily=()=>{
+window.watchFamily=async ()=>{
   const callbacks=new Map();
   const turn=(id,usedTokens)=>({id,model:'auto/gpt-6.3-astra',status:'completed',startedAt:now-usedTokens,
     tokenUsage:{usedTokens,maxTokens:10000},turnTokenUsage:{usageStatus:'complete',inputTokens:1000,cachedInputTokens:500,outputTokens:100}});
@@ -53,6 +53,14 @@ window.watchFamily=()=>{
   const state={list:[main,child],A:{projection:{thread:main,providerTurns:[turn('a',7000)],subagents:[agent]}},
     B:{projection:{thread:child,providerTurns:[turn('b',5000),turn('c',3000)]}}};
   const registry={get:key=>state[key],subscribe:(key,fn)=>{callbacks.set(key,fn);return ()=>callbacks.delete(key)}};
+  const retryKey=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['A','provider','pt','retry'])));
+  const original={...turn('original',7000),providerThreadId:'pt',
+    matchKeys:[Array.from(new Uint8Array(retryKey),v=>v.toString(16).padStart(2,'0')).join('')]};
+  Object.assign(state.A.projection.providerTurns[0],{providerThreadId:'pt',nativeTurnRef:{nativeId:'retry'}});
+  window.retryReady=()=>{
+    const c=telemetryStore.getState().telemetry.activeConversation;
+    return !c.incomplete && c.totalTokens===1100 && c.stepCount===1 && c.recentSteps[0].turnId==='a';
+  };
   const originalFetch=window.fetch, originalInterval=window.setInterval, realNow=Date.now;
   let captured, cold=[state.B.projection.providerTurns[0]];
   const sample={source:'codex',modelKey:'gpt-6.3-astra',createdAtMs:Date.now()-3000,
@@ -60,8 +68,10 @@ window.watchFamily=()=>{
     isComplete:true,speedSampleEligible:true,totalDurationSec:3,nativeTtftSec:1,totalTokPerSec:50};
   window.fetch=async url=>{
     if (url.pathname.endsWith('/index.json')) return Response.json({
+      A:{ledger:true,stepCount:1,revision:'parent'},
       B:{child:true,stepCount:cold.length,revision:'child'+cold.length},
       D:{child:true,stepCount:2,revision:'history'}});
+    if (url.search.includes('revision=parent')) return Response.json({$turns:[original]});
     if (url.search.includes('revision=child')) return Response.json({$turns:cold,c: [sample]});
     return originalFetch(url);
   };
@@ -436,6 +446,7 @@ with sync_playwright() as p:
             assert abs(panel.bounding_box()['height']-620)<1
     page.set_viewport_size({"width":1160,"height":860})
     page.evaluate('watchFamily()')
+    page.wait_for_function('retryReady()')
     shot('family')
     expect(panel.locator('.session-follow-prefix')).to_have_text('本窗')
     expect(activity.locator('.live-sub-toggle')).to_have_attribute('aria-expanded','true')

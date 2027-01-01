@@ -51,7 +51,7 @@ export function validTurns(p, agent, coverage) {
     const runId=runs.get(turn.runAttemptId) ?? turn.runId;
     if (seen.has(turn.id)) return false;
     if (turn.promptDropped || rolled.has(runId) || turn.turnTokenUsage?.localCommand) {
-      coverage?.removed.add(turn.id);
+      coverage?.removed.add(turn.ledgerId ?? turn.id);
       return false;
     }
     if (linked) {
@@ -63,14 +63,23 @@ export function validTurns(p, agent, coverage) {
         return false;
       }
       if (taskId ? agent.excludedTasks.has(taskId) : agent.initialTaskRolledBack) {
-        coverage?.removed.add(turn.id);
+        coverage?.removed.add(turn.ledgerId ?? turn.id);
         return false;
       }
     }
     seen.add(turn.id);
     return true;
   });
-  return distinctTurns(turns,t=>{
+  // Filter each attempt by its own run before folding retries. A rolled-back
+  // attempt cannot remove the indexed request count of a surviving sibling.
+  const winners=distinctTurns(turns,t=>t.ledgerId ?? t.id,(next,prior)=>{
+    const complete=t=>t.turnTokenUsage?.usageStatus==='complete';
+    if (complete(next)!==complete(prior)) return complete(next);
+    const newer=time(next.startedAt)-time(prior.startedAt);
+    return newer ? newer>0 : !!next.live && !prior.live;
+  });
+  if (coverage?.removed.size) for (const t of winners) coverage.removed.delete(t.ledgerId ?? t.id);
+  return distinctTurns(winners,t=>{
     const session=t.nativeThreadRef?.nativeId || sessions.get(t.providerThreadId) || t.providerThreadId;
     const turn=t.nativeTurnRef?.nativeId;
     return session && turn && JSON.stringify([session,turn]);
@@ -88,19 +97,24 @@ function mergedProjection(id,host,local) {
   const rollback=host.runs?.some(r=>r.status==='rolled_back');
   const known=new Map(local.map(t=>[t.id,t]));
   const merged=new Map();
-  const duplicates=new Set();
+  const aliases=new Map();
   for (const t of local) {
+    for (const alias of t.duplicateIds || []) aliases.set(alias,t.id);
     // Older snapshots lack run identity. Never guess across a rollback.
     if (!rollback || t.runId || host.attempts?.some(a=>a.id===t.runAttemptId)) {
       merged.set(t.id,t);
-      for (const alias of t.duplicateIds || []) duplicates.add(alias);
     }
   }
   for (const t of host.providerTurns || []) {
-    if (duplicates.has(t.id)) continue;
-    const prior=known.get(t.id);
-    merged.set(t.id,prior ? {...prior,...t,tokenUsage:t.tokenUsage ?? prior.tokenUsage,
-      turnTokenUsage:t.turnTokenUsage ?? prior.turnTokenUsage} : t);
+    const ledgerId=t.ledgerId ?? aliases.get(t.id);
+    const prior=known.get(ledgerId ?? t.id);
+    if (!prior) { merged.set(t.id,t);continue; }
+    // Aliases share billing evidence but not attempt ownership or rollback state.
+    const base=ledgerId ? {ledgerId,model:prior.model,status:prior.status,startedAt:prior.startedAt,
+      providerThreadId:prior.providerThreadId,providerContext:prior.providerContext} : prior;
+    let usage=t.turnTokenUsage ?? prior.turnTokenUsage;
+    if (prior.turnTokenUsage?.multiModel && !usage?.models?.length) usage={...usage,multiModel:true};
+    merged.set(t.id,{...base,...t,live:true,tokenUsage:t.tokenUsage ?? prior.tokenUsage,turnTokenUsage:usage});
   }
   return {...host,thread,coldResetAt,providerTurns:[...merged.values()].sort((a,b)=>time(a.startedAt)-time(b.startedAt))};
 }
@@ -108,7 +122,7 @@ function mergedProjection(id,host,local) {
 // Only retire a live subscription when the collector can reproduce the host's
 // final accounting, including removals. A matching number of turns is insufficient.
 export function childSnapshotReady(host,local,agent) {
-  if (!local?.length || local.some(t=>t.status==='running')) return false;
+  if (host?.retryPending || !local?.length || local.some(t=>t.status==='running')) return false;
   if (agent?.excludedTasks && local.some(t=>!t.delegatedTaskId && t.runOrdinal!==1)) return false;
   if (!host) return true;
   if (host.thread?.activeProviderThreadId && host.thread.activeProviderThreadId!==local[0].activeProviderThreadId) return false;
@@ -128,7 +142,7 @@ export function childSnapshotReady(host,local,agent) {
   const runs=new Map(host.runs?.map(r=>[r.id,r.modelSelection]));
   const attempts=new Map(host.attempts?.map(a=>[a.id,a.runId]));
   return turns.every(t=>{
-    const cold=byId.get(t.id);
+    const cold=byId.get(t.ledgerId ?? t.id);
     if (!cold || (t.status && cold.status!==t.status)) return false;
     const models=t.turnTokenUsage?.models;
     const model=t.turnTokenUsage?.multiModel || models?.length>1 ? '—' : t.model || models?.[0];
@@ -230,12 +244,13 @@ function sessionMetrics(total,samples,incomplete,cacheMissing) {
 function agentConversation({thread,threadId,projection,context,requests={},directory,historyPending=false}, now, agent, familySamples) {
   const cascadeId=thread?.id || threadId || '';
   const host=projection?.thread?.id===cascadeId ? projection : null;
+  historyPending ||= !!host?.retryPending;
   const p=mergedProjection(cascadeId,host,requests.$turns);
   const coverage={removed:new Set(),uncertain:false};
   const turns=validTurns(p,agent,coverage);
   const history=requests.$history;
   const before=history?.[0]?.beforeTurn;
-  if (p && history?.length && (before ? before===turns[0]?.id : !turns.length))
+  if (p && history?.length && (before ? before===(turns[0]?.ledgerId ?? turns[0]?.id) : !turns.length))
     turns.unshift({id:'$history',status:'completed',providerThreadId:history[0].historyProviderId});
   const steps=[],samples=[];
   const selections=new Map(p?.runs?.map(r=>[r.id,r.modelSelection]));
@@ -244,15 +259,16 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
   for (const turn of turns) {
     const models=turn.turnTokenUsage?.models;
     const model=turn.turnTokenUsage?.multiModel || models?.length>1 ? '—' : turn.model || models?.[0] || '—';
-    const rows=requestSteps(turn,requests[turn.id],cascadeId,model,byAttempt.get(turn.runAttemptId));
+    const records=requests[turn.ledgerId ?? turn.id];
+    const rows=requestSteps(turn,records,cascadeId,model,byAttempt.get(turn.runAttemptId));
     if (!p.thread.activeProviderThreadId || turn.providerThreadId===p.thread.activeProviderThreadId) {
       if (turn.providerThreadId!==contextTurn?.providerThreadId) measuredTurn=undefined;
       contextTurn=turn;
       reconciled=rows[0].granularity==='request';
       if (turn.tokenUsage?.usedTokens!=null) measuredTurn=turn;
     }
-    if (rows[0].granularity==='request') samples.push(...requests[turn.id]);
-    else if (requests[turn.id]?.length>1) folded+=requests[turn.id].length-1;
+    if (rows[0].granularity==='request') samples.push(...records);
+    else if (records?.length>1) folded+=records.length-1;
     for (const row of rows) steps.push({...row,stepIndex:steps.length+1,
       agentId:agent?.agentId || 'main',agentCascadeId:cascadeId,agentIndex:agent?.index || 0,
       agentKind:agent?'subagent':'main',agentOrdinal:agent?.index || 0,isMain:!agent,isSubagent:!!agent});
@@ -271,7 +287,7 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
     ? p.providerThreads?.find?.(t=>t.id===activeId)?.contextUsage ?? contextTurn.providerContext : null;
   const latestVerified=measuredTurn && measuredTurn!==contextTurn && contextTurn.status==='completed' &&
     reconciled && providerContext?.usedTokens!=null &&
-    matchesWindow(providerContext,contextRecords(p,contextTurn,requests[contextTurn.id]).at(-1));
+    matchesWindow(providerContext,contextRecords(p,contextTurn,requests[contextTurn.ledgerId ?? contextTurn.id]).at(-1));
   const fallback=latestVerified ? providerContext : lastContext ?? providerContext;
   let ctx=p ? context : null;
   if (fallback && (ctx?.usedTokens==null || ctx.usedTokens===fallback.usedTokens))
@@ -282,7 +298,7 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
     !(latestVerified && ctx.usedTokens===providerContext.usedTokens)
     ? measuredTurn : contextTurn;
   const records=owner && (reconciled || ctx?.usedTokens!=null)
-    ? contextRecords(p,owner,requests[owner.id]) : [];
+    ? contextRecords(p,owner,requests[owner.ledgerId ?? owner.id]) : [];
   // The final host counters may arrive one tick before the last local row.
   const syncing=owner && owner===contextTurn && (owner.status==='running' ||
     (!reconciled && owner.turnTokenUsage?.usageStatus==='complete' &&
@@ -335,12 +351,12 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
 // main-stream updates, invalidating on a new snapshot or a changed badge.
 const completedChildren=new WeakMap();
 function childConversation(child, now, samples) {
-  const {cascadeId,requests,projection,thread,...meta}=child;
-  const cacheable=!child.historyPending && !child.isRunning && !projection && !child.excludedTasks && requests?.$turns?.length;
+  const {cascadeId,requests,projection,thread,historyPending,...meta}=child;
+  const cacheable=!historyPending && !child.isRunning && !projection && !child.excludedTasks && requests?.$turns?.length;
   let saved=cacheable && completedChildren.get(requests);
   if (!saved || saved.unit.cascadeId!==cascadeId || saved.unit.index!==child.index || saved.expected!==child.stepCount) {
     const rows=[];
-    const unit=agentConversation({threadId:cascadeId,thread,projection,requests,historyPending:child.historyPending},now,child,rows);
+    const unit=agentConversation({threadId:cascadeId,thread,projection,requests,historyPending},now,child,rows);
     saved={unit,rows,expected:child.stepCount};
     if (cacheable) completedChildren.set(requests,saved);
   }

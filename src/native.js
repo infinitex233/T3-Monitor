@@ -1,8 +1,52 @@
+import { turnMatchKeys } from '../shared/reconcile.mjs';
+
 // The desktop build exposes read-only, environment-scoped numeric snapshots as local assets.
 // Remote environments and profiles without the collector keep using T3 projections.
 async function digest(value) {
   const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
   return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+}
+
+// A new attempt can arrive while the original is already off the host's page.
+// Check only unfamiliar IDs, once per immutable ledger. Until the browser has
+// compared their digests, keep them out of the bill and retain live subscriptions.
+export function retryMatcher(changed) {
+  const ledgers=new WeakMap();
+  return function match(host,local) {
+    if (!local?.length || !host?.providerTurns?.length) return host;
+    let index=ledgers.get(local);
+    if (!index) {
+      const known=new Set(),keys=new Map();
+      for (const t of local) {
+        known.add(t.id);
+        for (const id of t.duplicateIds || []) known.add(id);
+        for (const key of t.matchKeys || []) keys.set(key,t.id);
+      }
+      index={known,keys,lookups:new Map()};
+      ledgers.set(local,index);
+    }
+    if (!index.keys.size || host.providerTurns.every(t=>index.known.has(t.id))) return host;
+    const sessions=new Map(host.providerThreads?.map?.(t=>[t.id,t.nativeThreadRef?.nativeId]));
+    const providerTurns=[];
+    let retryPending=false;
+    for (const t of host.providerTurns) {
+      const session=t.nativeThreadRef?.nativeId || sessions.get(t.providerThreadId);
+      const key=!index.known.has(t.id) && turnMatchKeys(host.thread.id,t.providerThreadId,
+        session,t.nativeTurnRef?.nativeId)[0];
+      if (!key) { providerTurns.push(t);continue; }
+      if (!index.lookups.has(key)) {
+        index.lookups.set(key,undefined);
+        digest(key).then(value=>{
+          index.lookups.set(key,index.keys.get(value) ?? null);
+          changed();
+        }).catch(()=>{ /* Keep uncertain totals hidden until the collector catches up. */ });
+      }
+      const ledgerId=index.lookups.get(key);
+      if (ledgerId===undefined) retryPending=true;
+      else providerTurns.push(ledgerId ? {...t,ledgerId} : t);
+    }
+    return {...host,providerTurns,retryPending};
+  };
 }
 
 export function nativeHistory(environmentId, ids, changed) {

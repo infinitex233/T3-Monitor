@@ -1,4 +1,4 @@
-import { nativeHistory } from './native.js';
+import { nativeHistory, retryMatcher } from './native.js';
 import { mountWindowOverlay } from './components/layout/WindowOverlayShell.js';
 import { telemetryStore, acceptThread, acceptUsage } from './store/telemetryStore.js';
 import { getVisibleMonitorView, uiStore } from './store/uiStore.js';
@@ -109,6 +109,7 @@ export function watchThreads(ref) {
   let selected = '', dropDetail = () => {};
   let activeAtom, selectedAtom;
   const childAtoms=new Map();
+  const matchRetries=retryMatcher(schedule);
   let familyIds=new Set(),firstRender=true;
   const native = nativeHistory(environmentId,()=>[route,selected,...familyIds],next=>{
     summaries=next;
@@ -163,11 +164,14 @@ export function watchThreads(ref) {
               sub.source=latest;
             }
           } catch { /* A missing child must not hide the main conversation. */ }
-          if (!child.isRunning && childSnapshotReady(sub?.projection,local,child)) continue;
+          const linked=matchRetries(sub?.projection,local);
+          if (!child.isRunning && childSnapshotReady(linked,local,child)) continue;
           watching.add(key);
-          child.projection=sub?.projection;
+          child.projection=linked;
         }
-        return {threadId:id,historyPending:!native.checked(id),requests:native.records(id),projection,children};
+        const requests=native.records(id);
+        return {threadId:id,historyPending:!native.checked(id),requests,children,
+          projection:projection?.thread?.id===id ? matchRetries(projection,requests?.$turns) : projection};
       }
       const current=family(route,(activeAtom && registry.get(activeAtom)?.projection) || snapshot.projection);
       const other=selected && {...family(selected,registry.get(selectedAtom)?.projection),

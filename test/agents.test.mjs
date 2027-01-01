@@ -108,6 +108,35 @@ const bill=(id,startedAt)=>({id,startedAt,status:'completed',model:'gpt-6.3-astr
   turnTokenUsage:{usageStatus:'complete',inputTokens:100,cachedInputTokens:0,outputTokens:50}});
 const childHost=providerTurns=>({thread:{id:'child'},providerTurns});
 
+test('retry aliases use live final counters and filter rollbacks per attempt before deduplication',()=>{
+  const a={...bill('a',100),runId:'one',duplicateIds:['b']};
+  const b={...bill('b',200),runId:'two',turnTokenUsage:{...a.turnTokenUsage,outputTokens:150}};
+  const requests={$turns:[a],a:[row(100,10,1)]};
+  const read=(projection,stepCount=1)=>conversation({thread:{id:'child',stepCount},projection,requests});
+  const host=childHost([b]);
+  assert.equal(childSnapshotReady(host,[a]),false);
+  for (const visible of [[b],[a,b],[b,a]]) {
+    const result=read(childHost(visible));
+    assert.equal(result.totalTokens,250);
+    assert.equal(result.stepCount,1);
+    assert.equal(result.recentSteps[0].granularity,'turn');
+    assert.equal(result.recentSteps[0].turnId,'b');
+    assert.equal(result.avgTokPerSec,null);
+  }
+  for (const [id,expected] of [['one',250],['two',150]]) {
+    const rolled={...host,runs:[{id,status:'rolled_back'}]};
+    assert.equal(read(rolled).totalTokens,expected);
+    assert.equal(read(rolled).incomplete,false);
+    assert.equal(read(rolled,2).incomplete,true);
+  }
+  const matched=read(childHost([{...b,turnTokenUsage:a.turnTokenUsage}]));
+  assert.equal(matched.totalTokens,150);
+  assert.equal(matched.recentSteps[0].granularity,'request');
+  assert.equal(matched.recentSteps[0].turnId,'b');
+  assert.equal(matched.ttftSummary.sampleCount,1);
+  assert.equal(read(childHost([{...b,promptDropped:true}])).totalTokens,150);
+});
+
 test('closing waits for final turns, counters and rollbacks before switching to cold history',()=>{
   const a={...bill('a',100),runId:'one'},b={...bill('b',200),runId:'two'};
   const host=childHost([a,b]);

@@ -6,7 +6,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { zstdCompressSync } from 'node:zlib';
 import { hash, measurements } from '../backend/measurements.mjs';
-import { conversation } from '../src/telemetry.js';
+import { childSnapshotReady, conversation } from '../src/telemetry.js';
+import { retryMatcher } from '../src/native.js';
 
 test('legacy migration, compressed lookup, continuation and late timing after restart',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'t3-monitor-history-'));
@@ -136,8 +137,39 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   assert.equal(conversation({threadId:'a',projection:{thread:{id:'a'},providerTurns:[{id:'duplicate'}]},
     requests:dedup}).stepCount,1);
   assert.ok(!JSON.stringify(dedup.$turns).includes('final'));
+  // The next retry is visible before the collector knows its T3 ID.
+  const original=dedup.$turns[0];
+  assert.ok(original.matchKeys.every(key=>/^[0-9a-f]{64}$/.test(key)));
+  const retry={id:'new-attempt',providerThreadId:'pt',nativeTurnRef:{nativeId:'final'},
+    status:'completed',startedAt:start+22000,turnTokenUsage:original.turnTokenUsage};
+  for (const [visible,expected] of [[[retry],170],[[original,retry],170],
+    [[{...retry,providerThreadId:'other',nativeThreadRef:{nativeId:'abc'}}],170],
+    [[{...retry,nativeTurnRef:{nativeId:'different'}}],340],
+    [[{...retry,providerThreadId:'other',nativeThreadRef:{nativeId:'different'}}],340]]) {
+    const host={thread:{id:'a'},providerTurns:visible};
+    const {promise,resolve}=Promise.withResolvers();
+    const link=retryMatcher(resolve);
+    const pending=link(host,dedup.$turns);
+    assert.equal(childSnapshotReady(pending,dedup.$turns),false);
+    const interim=conversation({threadId:'a',projection:pending,requests:dedup});
+    assert.equal(interim.incomplete,true);
+    assert.equal(interim.totalTokens,170);
+    await promise;
+    const resolved=conversation({threadId:'a',projection:link(host,dedup.$turns),requests:dedup});
+    assert.equal(resolved.incomplete,false);
+    assert.equal(resolved.totalTokens,expected);
+    assert.equal(resolved.stepCount,expected/170);
+  }
   assert.ok(Object.values(read(hash('a'))).every(Array.isArray));
   assert.equal(total(),170);
+  db.exec(`UPDATE orchestration_v2_projection_provider_turns SET payload_json=json_set(payload_json,
+    '$.turnTokenUsage.outputTokens',150) WHERE provider_turn_id='duplicate'`);
+  assert.equal(update().failed,0);
+  const revised=read(hash('a'));
+  assert.equal(revised.$turns[0].id,'duplicate');
+  assert.equal(conversation({threadId:'a',requests:revised}).totalTokens,250);
+  assert.equal(conversation({threadId:'a',requests:revised,projection:{thread:{id:'a'},
+    providerTurns:[original]}}).totalTokens,250);
   // Claude continuation keeps exactly the two earlier requests.
   fs.mkdirSync(path.join(dir,'projects','p'),{recursive:true});
   fs.writeFileSync(path.join(dir,'projects','p','cc.jsonl'),[1,2,3].map(n=>JSON.stringify({
@@ -231,6 +263,13 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   assert.equal(multi.$turns[0].turnTokenUsage.multiModel,true);
   assert.equal(conversation({threadId:'child',requests:multi,projection:{thread:{id:'child'},
     providerTurns:[{id:'v5',model:'gpt-6.3-astra'}]}}).sessionCostUsd,null);
+  const thin={id:'v5',model:'gpt-6.3-astra',turnTokenUsage:{usageStatus:'complete',
+    inputTokens:100,cachedInputTokens:5,outputTokens:85}};
+  const liveCost=()=>conversation({threadId:'child',requests:multi,projection:{thread:{id:'child'},
+    providerTurns:[thin]}}).sessionCostUsd;
+  assert.equal(liveCost(),null);
+  thin.turnTokenUsage.models=['gpt-6.3-astra'];
+  assert.ok(liveCost()>0);
   db.exec("UPDATE orchestration_v2_projection_threads SET archived_at='now'");
   update();
   assert.deepEqual(read('index'),{});

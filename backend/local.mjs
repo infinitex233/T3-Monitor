@@ -10,7 +10,7 @@ import { readLocalSqliteTrajectory } from './cli-sqlite-reader.mjs';
 import { measurements, hash } from './measurements.mjs';
 import { agyRequest, agyRequests, codexReader } from './requests.mjs';
 import { importedThreads, claudeFiles, claudeReader, claudeRows, codexPath, usageArchive, matchesHostUsage } from './history.mjs';
-import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
+import { reconciles, distinctTurns, turnMatchKeys } from '../shared/reconcile.mjs';
 import { runEffort } from '../shared/model-identity.mjs';
 
 const home = os.homedir();
@@ -127,6 +127,7 @@ function turnLedger(turns) {
       runOrdinal:t.runOrdinal,selectedModel,effort:t.effort,
       model:typeof model==='string' ? model : undefined,
       duplicateIds:t.duplicateIds,
+      matchKeys:turnMatchKeys(t.tid,t.providerThreadId,t.session,t.turn).map(hash),
       tokenUsage:counters(JSON.parse(t.turnContext || '{}')),
       providerContext:t===active && t.providerContext ? counters(JSON.parse(t.providerContext)) : undefined,
       turnTokenUsage:{...counters(usage),multiModel:models.length>1 || undefined,
@@ -181,7 +182,10 @@ export function collector(output = local,store=measurements()) {
       }
       const eligible=raw.filter(r=>!r.excluded);
       const nativeKey=r=>r.session && r.turn && JSON.stringify([r.tid,r.driver,r.session,r.turn]);
-      const rows=distinctTurns(eligible,nativeKey);
+      // Keep the original ID for identical references. A later final bill
+      // must also win after the host has paged both attempts out of view.
+      const rows=distinctTurns(eligible,nativeKey,(next,prior)=>next.usage!==prior.usage &&
+        JSON.parse(next.usage || '{}')?.usageStatus==='complete');
       if (rows.length!==eligible.length) {
         // A retry may be the only reference visible on the current page.
         // Link aliases by T3 ID without sending native identities to the UI.
@@ -240,7 +244,7 @@ export function collector(output = local,store=measurements()) {
           const item=reset.get(tid,first.activeProviderThreadId);
           if (item) first.contextResetAt=Date.parse(item.stamp) || 0;
         }
-        const signature = hash(JSON.stringify([12,turns,turns.map(t=>[stamps.get(t.session),
+        const signature = hash(JSON.stringify([13,turns,turns.map(t=>[stamps.get(t.session),
           t.session && versions.get(hash(t.session))])]));
         const prev = last.get(key);
         if (prev && prev.signature===signature) {

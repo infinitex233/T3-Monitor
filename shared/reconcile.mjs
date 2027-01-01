@@ -1,19 +1,29 @@
 // One provider response can be referenced by multiple T3 attempts. Prefer a
 // completed attempt, preserving the original chronological slot.
-export function distinctTurns(turns, nativeKey) {
+export function distinctTurns(turns, nativeKey, preferOnTie) {
   const result=[], seen=new Map();
   for (const turn of turns) {
     const key=nativeKey(turn);
     if (key && seen.has(key)) {
       const index=seen.get(key);
       const rank=t=>(t.status??t.state)==='completed'?2:(t.status??t.state)==='running'?1:0;
-      if (rank(turn)>rank(result[index])) result[index]=turn;
+      const prior=result[index];
+      if (rank(turn)>rank(prior) || (rank(turn)===rank(prior) && preferOnTie?.(turn,prior))) result[index]=turn;
       continue;
     }
     if (key) seen.set(key,result.length);
     result.push(turn);
   }
   return result;
+}
+
+// Scope correlation to this T3 thread. Only SHA-256 digests leave the collector.
+export function turnMatchKeys(thread,provider,session,turn) {
+  if (!turn) return [];
+  const keys=[];
+  if (session) keys.push(JSON.stringify([thread,'session',session,turn]));
+  if (provider) keys.push(JSON.stringify([thread,'provider',provider,turn]));
+  return keys;
 }
 
 // Billing and context counters have different scopes. Verify every available
