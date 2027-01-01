@@ -22,9 +22,8 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Verify tag and package version
-        shell: bash
-        run: test "$GITHUB_REF_NAME" = "v$(node -p 'JSON.parse(require("node:fs").readFileSync("package.json")).version')"
+      - name: Verify release version and extract bilingual notes
+        run: node .github/release-notes.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Test and package source release
         run: |
@@ -36,4 +35,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" .work/release/t3-monitor.zip --verify-tag \
-            --title "T3 Monitor $GITHUB_REF_NAME" --generate-notes --notes-file .github/release-notes.md
+            --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"

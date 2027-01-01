@@ -82,7 +82,10 @@ test('duplicate native turns, unknown historical model and incomplete cache tota
   assert.equal(c.sessionCacheHitPct,null);
   const md=buildStepsMarkdownReport(c.recentSteps,{locale:'en-US'});
   assert.doesNotMatch(md,/40\.0%|—%/);
-  assert.match(md,/Cache 400 · —/);
+  assert.match(md,/Cache 400 · 80\.0% \(partial\)/);
+  assert.equal(c.partialCacheHitPct,80);
+  assert.equal(c.partialCostUsd,null);
+  assert.equal(resolveOverviewMetricCell('session_cost',{active:c}).valueText,'—');
   const multi=conversation({threadId:'m',thread:{id:'m',modelSelection:{model:'gpt-6.3-astra'}},
     projection:{thread:{id:'m'},providerTurns:[{id:'m1',turnTokenUsage:{...u,cachedInputTokens:100,
       models:['gpt-6.3-astra','claude-sonnet']}}]}});
@@ -240,7 +243,10 @@ test('summary and export keep AGY median, exclude ineligible steps, and preserve
   assert.equal(active.stepCount,3);
   assert.equal(active.avgTokPerSec,120);
   assert.equal(active.sessionCostUsd,null);
-  assert.equal(resolveOverviewMetricCell('session_cost',{active}).valueText,'—');
+  assert.equal(active.partialCostUsd,active.costUsd);
+  assert.equal(active.sessionCacheHitPct,0);
+  assert.equal(active.partialCacheHitPct,null);
+  assert.match(resolveOverviewMetricCell('session_cost',{active}).valueText,/^\$/);
   assert.match(resolveOverviewMetricCell('avg_tps',{active}).valueText,/120/);
   assert.match(buildStepsMarkdownReport(active.recentSteps,{locale:'en-US'}),/Avg Speed\*\*: 120 tok\/s/);
   const req=usageRequest({selectedTimeRange:'24h'},start);

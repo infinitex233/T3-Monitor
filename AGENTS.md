@@ -59,3 +59,10 @@ Run from the repository root. Follow the parent workspace's shell instructions. 
 
 - Check that Custom Frontend points to this checkout's `dist/`. Compare `dist/.t3-archive` with the installed archive's modification time and size. Check the host version in `dist/.t3-monitor`. Verify the composer mount, managed process owner, single loopback listener, and history index updates. Distinguish configured settings, running processes, and behavior you directly verified.
 - Push only when requested. Verify the target repository, commit contents, and remote branch SHA. Treat releases as separate tasks. Write concise user-facing notes in Chinese and English. AGY's plugin packaging workflow does not apply here.
+
+### Release notes
+
+- Keep `CHANGELOG.md` in descending version order. Add a `## vX.Y.Z` section matching `package.json`. The release workflow uses the tag alone as the title and copies this section's body to GitHub Releases.
+- Write `### 更新内容` first and `### What's Changed` second. Use matching numbered lists with a **short bold headline** for each item. Lead with the change users will notice most. Give each change one or two sentences, aiming for at most 60 Chinese characters or 35 English words.
+- Include migration steps only when users need to act. Omit routine installation instructions, development details, and test or build reports. Use inline code for visible settings, examples, commands, and versions.
+- End with `[Full Changelog](https://github.com/infinitex233/T3-Monitor/compare/vPREVIOUS...vX.Y.Z)`. Preview the exact release body locally with `node .github/release-notes.mjs vX.Y.Z` before tagging.

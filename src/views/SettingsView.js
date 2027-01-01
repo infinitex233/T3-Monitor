@@ -291,7 +291,7 @@ export const SettingsView = defineComponent({
         }
         if (result.status==='updateReady' ||
             (result.status==='upToDateMsg' && result.version && result.version!==manifest.version)) {
-          try { await applyBuild(result.version); }
+          try { await applyBuild(result.version,controller.signal); }
           catch { if (!controller.signal.aborted) showUpdateFeedback('updateReady',0); }
           return;
         }

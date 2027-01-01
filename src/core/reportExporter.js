@@ -18,6 +18,7 @@ import {
   resolveModelDisplayInfo,
 } from './formatters.js';
 import { buildXlsxWorkbookBytes } from './xlsxBuilder.js';
+import { stepTotals, addStep, knownCachePct } from './stepTotals.js';
 
 // Preserve numerical values for fully priced groups. A subtotal with missing
 // prices is explicitly text so spreadsheet formulas cannot mistake it for a total.
@@ -176,13 +177,24 @@ function roundExportSpeed(rate) {
   return rate === null ? null : +rate.toFixed(1);
 }
 
+function exportStepCache(total, en, spreadsheet = false) {
+  const pct = knownCachePct(total);
+  if (pct == null) return spreadsheet ? null : '—';
+  if (spreadsheet && !total.missingCacheCalls) return pct / 100;
+  const label = formatPctNumber(pct, { withSymbol: true });
+  return total.missingCacheCalls ? label + (en ? ' (partial)' : '（部分）') : label;
+}
+
+function reportStepCost(total) {
+  const cost = exportCost(total);
+  if (cost == null) return '—';
+  return typeof cost === 'string' ? cost : formatUsd(cost, { precise: cost > 0 && cost < 0.1 });
+}
+
 function summarizeStepsForExport(list, displaySettings) {
-  let sumIn = 0;
-  let sumCache = 0;
-  let sumOut = 0;
+  const total = stepTotals();
   let sumThink = 0;
   let sumReply = 0;
-  let sumCost = 0;
   let sumDuration = 0;
   let maxContext = 0;
   const rates = [];
@@ -196,8 +208,6 @@ function summarizeStepsForExport(list, displaySettings) {
   for (let i = 0; i < list.length; i += 1) {
     const st = list[i];
     if (!st) continue;
-    const inTok = Math.max(0, Number(st.inputTokens || 0));
-    const cacheTok = Math.max(0, Number(st.cacheReadTokens || 0));
     const outTok = Math.max(0, Number(st.outputTokens || 0));
     const thinkTok = Math.max(0, Number(st.thinkingTokens || 0));
     const replyTok =
@@ -205,17 +215,13 @@ function summarizeStepsForExport(list, displaySettings) {
         ? Math.max(0, Number(st.responseTokens))
         : Math.max(0, outTok - thinkTok);
     const ctxTok = st.contextTokens == null ? null : Math.max(0, Number(st.contextTokens));
-    const cost = Number(st.costUsd || 0);
     const rawDur = st.totalDurationSec ?? st.durationSec;
     const dur = rawDur != null && Number.isFinite(Number(rawDur)) ? Number(rawDur) : 0;
 
-    sumIn += inTok;
-    sumCache += cacheTok;
-    sumOut += outTok;
+    addStep(total, st);
     sumThink += thinkTok;
     sumReply += replyTok;
     if (ctxTok > maxContext) maxContext = ctxTok;
-    if (Number.isFinite(cost) && cost > 0) sumCost += cost;
     if (Number.isFinite(dur) && dur > 0) sumDuration += dur;
 
     const rate = Number(st.totalTokPerSec ?? st.tokPerSec);
@@ -249,24 +255,14 @@ function summarizeStepsForExport(list, displaySettings) {
     if (!mAcc) {
       mAcc = {
         label: mKey,
-        calls: 0,
-        inTok: 0,
-        cacheTok: 0,
-        outTok: 0,
-        cost: 0,
+        ...stepTotals(),
         rates: [],
         ttftSum: 0,
         ttftCnt: 0,
       };
       byModel.set(mKey, mAcc);
     }
-    mAcc.calls += 1;
-    if (st.cacheKnown===false) mAcc.cacheUnknown=true;
-    mAcc.inTok += inTok;
-    mAcc.cacheTok += cacheTok;
-    mAcc.outTok += outTok;
-    if (st.costUsd == null) mAcc.cost = null;
-    else if (mAcc.cost != null && Number.isFinite(cost) && cost > 0) mAcc.cost += cost;
+    addStep(mAcc, st);
     if (validTps) mAcc.rates.push(rate);
     if (validTtft) {
       mAcc.ttftSum += Number(st.ttftSec);
@@ -275,19 +271,16 @@ function summarizeStepsForExport(list, displaySettings) {
   }
 
   const sortedModels = Array.from(byModel.values()).sort(
-    (a, b) =>
-      b.cost - a.cost ||
-      b.inTok + b.cacheTok + b.outTok - (a.inTok + a.cacheTok + a.outTok)
+    (a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens
   );
 
   return {
-    sumIn,
-    sumCache,
-    sumOut,
+    ...total,
+    sumIn: total.inputTokens,
+    sumCache: total.cacheReadTokens,
+    sumOut: total.outputTokens,
     sumThink,
     sumReply,
-    sumCost: list.some(s => s.costUsd == null) ? null : sumCost,
-    cacheUnknown:list.some(s=>s.cacheKnown===false),
     sumDuration,
     maxContext,
     avgTokPerSec: medianSpeed(rates),
@@ -387,6 +380,10 @@ export function buildStepsXlsx(
   const list = Array.isArray(steps) ? steps.filter(Boolean) : [];
   const agg = summarizeStepsForExport(list, displaySettings);
 
+  // Append only when necessary so existing spreadsheet columns stay in place.
+  const unclassifiedColumn = agg.unclassifiedInputTokens > 0
+    ? [{ header: en ? 'Unclassified Input' : '未分类输入', type: 'int', minWidth: 18 }] : [];
+  const unclassified = row => unclassifiedColumn.length ? [row.unclassifiedInputTokens ?? null] : [];
   const stepRows = [];
   for (let i = 0; i < list.length; i += 1) {
     const st = list[i];
@@ -400,7 +397,7 @@ export function buildStepsXlsx(
         ? Math.max(0, Number(st.responseTokens))
         : Math.max(0, outTok - thinkTok);
     const ctxTok = st.contextTokens == null ? null : Math.max(0, Number(st.contextTokens));
-    const cacheRatio = st.cacheKnown===false ? null : computeCacheHitRatio(inTok, cacheTok, st.cacheHitPct);
+    const cacheRatio = st.cacheKnown===false || !(inTok + cacheTok) ? null : computeCacheHitRatio(inTok, cacheTok, st.cacheHitPct);
     const anomCount = Number(st.anomaly?.count || 0);
     const anomText = formatStepAnomaliesText(st, en, explicitLocale);
     const promptText = String(st.turnPrompt || st.rootTurnPrompt || '')
@@ -446,8 +443,8 @@ export function buildStepsXlsx(
         tpsVal,
         ttftVal,
         durVal,
-        inTok,
-        cacheTok,
+        st.cacheKnown===false ? null : inTok,
+        st.cacheKnown===false ? null : cacheTok,
         thinkTok,
         replyTok,
         outTok,
@@ -456,12 +453,12 @@ export function buildStepsXlsx(
         costVal,
         anomText,
         promptText,
+        ...unclassified(st),
       ],
     });
   }
 
   if (list.length > 0) {
-    const overallCacheRatio = agg.cacheUnknown ? null : computeCacheHitRatio(agg.sumIn, agg.sumCache);
     stepRows.push({
       tone: 'summary',
       values: [
@@ -483,14 +480,15 @@ export function buildStepsXlsx(
         agg.sumReply,
         agg.sumOut,
         agg.maxContext,
-        overallCacheRatio,
-        agg.sumCost,
+        exportStepCache(agg, en, true),
+        exportCost(agg),
         agg.anomTotal > 0
           ? en
             ? `${agg.anomTotal} events (${agg.anomSteps} steps)`
             : `共 ${agg.anomTotal} 次（${agg.anomSteps} 步）`
           : '',
         '',
+        ...unclassified(agg),
       ],
     });
   }
@@ -517,6 +515,7 @@ export function buildStepsXlsx(
         { header: en ? 'Cost (USD)' : '费用 (USD)', type: 'usd4', minWidth: 14 },
         { header: en ? 'Anomalies' : '异常诊断', type: 'text', minWidth: 14, maxWidth: 38 },
         { header: en ? 'Turn Prompt' : '用户指令', type: 'text', minWidth: 24, maxWidth: 52 },
+        ...unclassifiedColumn,
       ],
       rows: stepRows,
     },
@@ -524,18 +523,18 @@ export function buildStepsXlsx(
 
   if (agg.sortedModels.length > 0) {
     const modelRows = agg.sortedModels.map((m) => {
-      const mTotal = m.inTok + m.cacheTok + m.outTok;
       return [
         m.label,
         m.calls,
-        m.inTok,
-        m.cacheTok,
-        m.outTok,
-        mTotal,
-        m.cacheUnknown ? null : computeCacheHitRatio(m.inTok, m.cacheTok),
+        m.inputTokens,
+        m.cacheReadTokens,
+        m.outputTokens,
+        m.totalTokens,
+        exportStepCache(m, en, true),
         roundExportSpeed(medianSpeed(m.rates)),
         m.ttftCnt > 0 ? +(m.ttftSum / m.ttftCnt).toFixed(2) : null,
-        m.cost,
+        exportCost(m),
+        ...unclassified(m),
       ];
     });
     modelRows.push({
@@ -546,11 +545,12 @@ export function buildStepsXlsx(
         agg.sumIn,
         agg.sumCache,
         agg.sumOut,
-        agg.sumIn + agg.sumCache + agg.sumOut,
-        agg.cacheUnknown ? null : computeCacheHitRatio(agg.sumIn, agg.sumCache),
+        agg.totalTokens,
+        exportStepCache(agg, en, true),
         roundExportSpeed(agg.avgTokPerSec),
         agg.ttftCnt > 0 ? +(agg.ttftSum / agg.ttftCnt).toFixed(2) : null,
-        agg.sumCost,
+        exportCost(agg),
+        ...unclassified(agg),
       ],
     });
     sheets.push({
@@ -566,6 +566,7 @@ export function buildStepsXlsx(
         { header: en ? 'Avg Speed (tok/s)' : '平均速率 (tok/s)', type: 'dec1', minWidth: 16 },
         { header: en ? 'Avg TTFT (s)' : '平均首字 (s)', type: 'dec2', minWidth: 14 },
         { header: en ? 'Est. Cost (USD)' : '预估费用 (USD)', type: 'usd4', minWidth: 16 },
+        ...unclassifiedColumn,
       ],
       rows: modelRows,
     });
@@ -590,8 +591,10 @@ export function buildStepsMarkdownReport(
   const list = Array.isArray(steps) ? steps.filter(Boolean) : [];
   const agg = summarizeStepsForExport(list, displaySettings);
 
-  const totalTok = agg.sumIn + agg.sumCache + agg.sumOut;
-  const cacheHitPct = agg.cacheUnknown ? '—' : formatPctNumber(computeCacheHitRatio(agg.sumIn, agg.sumCache) * 100,{withSymbol:true});
+  const totalTok = agg.totalTokens;
+  const unclassified = agg.unclassifiedInputTokens > 0
+    ? (en ? ' / Unclassified input ' : ' / 未分类输入 ') + formatTokensPrecise(agg.unclassifiedInputTokens) : '';
+  const cacheHitPct = exportStepCache(agg, en);
   const avgTps = formatSpeedMetric(agg.avgTokPerSec, ' tok/s');
   const avgTtft = agg.ttftCnt > 0 ? formatMetric(agg.ttftSum / agg.ttftCnt, 's') : '—';
   const heading = title
@@ -607,8 +610,8 @@ export function buildStepsMarkdownReport(
         ...(cascadeId ? [`- **Session ID**: \`${cascadeId}\``] : []),
         ...(filterNote ? [`- **Scope**: ${filterNote}`] : []),
         `- **Steps**: ${list.length}${agg.compactionCount > 0 ? ` (${agg.compactionCount} compaction)` : ''}${agg.anomTotal > 0 ? ` · **Anomalies**: ${agg.anomTotal} across ${agg.anomSteps} steps` : ''}`,
-        `- **Total Tokens**: ${formatTokensPrecise(totalTok)} (Input ${formatTokensPrecise(agg.sumIn)} / Cache ${formatTokensPrecise(agg.sumCache)} · ${cacheHitPct} / Output ${formatTokensPrecise(agg.sumOut)})`,
-        `- **Est. Cost**: ${formatUsd(agg.sumCost, { precise: agg.sumCost > 0 && agg.sumCost < 0.1 })} · **Avg Speed**: ${avgTps} · **Avg TTFT**: ${avgTtft}`,
+        `- **Total Tokens**: ${formatTokensPrecise(totalTok)} (Fresh input ${formatTokensPrecise(agg.sumIn)} / Cache ${formatTokensPrecise(agg.sumCache)} · ${cacheHitPct}${unclassified} / Output ${formatTokensPrecise(agg.sumOut)})`,
+        `- **Est. Cost**: ${reportStepCost(agg)} · **Avg Speed**: ${avgTps} · **Avg TTFT**: ${avgTtft}`,
       ]
     : [
         heading,
@@ -616,8 +619,8 @@ export function buildStepsMarkdownReport(
         ...(cascadeId ? [`- **会话 ID**: \`${cascadeId}\``] : []),
         ...(filterNote ? [`- **筛选范围**: ${filterNote}`] : []),
         `- **调用步数**: ${list.length}${agg.compactionCount > 0 ? `（含 ${agg.compactionCount} 次自动压缩）` : ''}${agg.anomTotal > 0 ? ` · **异常事件**: ${agg.anomTotal} 次（涉及 ${agg.anomSteps} 步）` : ''}`,
-        `- **总 Token**: ${formatTokensPrecise(totalTok)}（新输入 ${formatTokensPrecise(agg.sumIn)} / 缓存读取 ${formatTokensPrecise(agg.sumCache)} · ${cacheHitPct} / 输出 ${formatTokensPrecise(agg.sumOut)}）`,
-        `- **预估费用**: ${formatUsd(agg.sumCost, { precise: agg.sumCost > 0 && agg.sumCost < 0.1 })} · **平均速率**: ${avgTps} · **平均首字**: ${avgTtft}`,
+        `- **总 Token**: ${formatTokensPrecise(totalTok)}（新输入 ${formatTokensPrecise(agg.sumIn)} / 缓存读取 ${formatTokensPrecise(agg.sumCache)} · ${cacheHitPct}${unclassified} / 输出 ${formatTokensPrecise(agg.sumOut)}）`,
+        `- **预估费用**: ${reportStepCost(agg)} · **平均速率**: ${avgTps} · **平均首字**: ${avgTtft}`,
       ];
 
   if (agg.sortedModels.length > 0) {
@@ -631,13 +634,11 @@ export function buildStepsMarkdownReport(
       '| --- | ---: | ---: | ---: | ---: | ---: |'
     );
     for (const m of agg.sortedModels) {
-      const mTotal = m.inTok + m.cacheTok + m.outTok;
-      const mCache = m.cacheUnknown ? '—' : formatPctNumber(computeCacheHitRatio(m.inTok, m.cacheTok) * 100, {
-        withSymbol: true,
-      });
+      const mTotal = m.totalTokens;
+      const mCache = exportStepCache(m, en);
       const mTps = formatSpeedMetric(medianSpeed(m.rates), ' tok/s');
       lines.push(
-        `| ${escapeMdCell(m.label)} | ${m.calls} | ${formatTokensPrecise(mTotal)} | ${mCache} | ${mTps} | ${formatUsd(m.cost, { precise: m.cost > 0 && m.cost < 0.1 })} |`
+        `| ${escapeMdCell(m.label)} | ${m.calls} | ${formatTokensPrecise(mTotal)} | ${mCache} | ${mTps} | ${reportStepCost(m)} |`
       );
     }
   }

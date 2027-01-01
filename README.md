@@ -6,17 +6,34 @@
 
 **Track generation speed, context usage and token costs in the T3 Code composer**
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/badges-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/badges-light.svg" />
-  <img src="assets/badges-light.svg" alt="T3 Code Custom Frontend · 0 npm dependencies · GPL-3.0-only" width="456" />
-</picture>
+<a href="https://github.com/infinitex233/T3-Monitor/releases/latest"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/infinitex233/T3-Monitor?style=flat-square&amp;labelColor=53516B&amp;color=7054CC" />
+  <img src="https://img.shields.io/github/v/release/infinitex233/T3-Monitor?style=flat-square&amp;labelColor=403E55&amp;color=7054CC" alt="Latest release" />
+</picture></a>
+<a href="https://github.com/infinitex233/T3-Monitor/releases"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/downloads/infinitex233/T3-Monitor/total?style=flat-square&amp;labelColor=53516B&amp;color=166DB1" />
+  <img src="https://img.shields.io/github/downloads/infinitex233/T3-Monitor/total?style=flat-square&amp;labelColor=403E55&amp;color=166DB1" alt="Total release downloads" />
+</picture></a>
+<a href="https://github.com/infinitex233/T3-Monitor/stargazers"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/infinitex233/T3-Monitor?style=flat-square&amp;labelColor=53516B&amp;color=AB5B12" />
+  <img src="https://img.shields.io/github/stars/infinitex233/T3-Monitor?style=flat-square&amp;labelColor=403E55&amp;color=AB5B12" alt="GitHub stars" />
+</picture></a>
+<a href="LICENSE"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-GPL--3.0--only-6553B8?style=flat-square&amp;labelColor=53516B" />
+  <img src="https://img.shields.io/badge/license-GPL--3.0--only-6553B8?style=flat-square&amp;labelColor=403E55" alt="GPL-3.0-only license" />
+</picture></a>
+<a href="#setup"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/OS-Windows-2366AC?style=flat-square&amp;labelColor=53516B" />
+  <img src="https://img.shields.io/badge/OS-Windows-2366AC?style=flat-square&amp;labelColor=403E55" alt="Windows setup" />
+</picture></a>
+<a href="#setup"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/npm%20deps-0-087769?style=flat-square&amp;labelColor=53516B" />
+  <img src="https://img.shields.io/badge/npm%20deps-0-087769?style=flat-square&amp;labelColor=403E55" alt="No npm runtime dependencies" />
+</picture></a>
 
 [简体中文](README.zh-CN.md) · English
 
-[Features](#features) · [Setup](#setup) · [Metrics](#metrics) · [Updates](#updates-and-troubleshooting) · [Development](#development) · [License](#credits-and-license)
-
-[![Release](https://img.shields.io/github/v/release/infinitex233/T3-Monitor?style=flat-square&label=release)](https://github.com/infinitex233/T3-Monitor/releases/latest) · [Download source release ZIP](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip)
+[Features](#features) · [Setup](#setup) · [Metrics](#metrics) · [Troubleshooting](#updates-and-troubleshooting) · [Changelog](CHANGELOG.md) · [Development](#development)
 
 </div>
 
@@ -30,7 +47,7 @@ The **usage capsule** sits between the attachment button and the model picker. I
 | --- | --- |
 | **Live** | Check session totals and inspect individual requests in time order. Select an agent badge to filter requests from the parent or a direct subagent. Each agent has its own context window. |
 | **Usage** | Compare token composition, trends and model rankings for today, the last 24 hours, 7, 14 or 30 days, all history or a custom range. Hover over a model for per-route cost subtotals. |
-| **Settings** | Switch between English and Simplified Chinese, choose Liquid Glass or Classic, adjust the accent color, font size and model labels, or check for updates. |
+| **Settings** | Switch between English and Simplified Chinese, choose Liquid Glass or Classic, adjust the accent color, font size and model labels, or update the plugin in one click. |
 
 Export request details and usage summaries as Excel workbooks (`.xlsx`) or copy them as Markdown reports.
 
@@ -40,13 +57,18 @@ These instructions cover the Windows desktop app. Install T3 Code and a Node.js 
 
 ### 1. Build the custom frontend
 
-Download [t3-monitor.zip](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip), extract it, open PowerShell in the t3-monitor folder and start at line three. Only the first two lines require Git. Use the release asset for in-place upgrades. GitHub’s automatic source archives lack the update manifest.
+**Release ZIP** · Starting with v0.1.2, download [t3-monitor.zip](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip), extract it and open PowerShell in the `t3-monitor` folder. This asset includes the manifest needed for one-click updates. GitHub’s automatic source archives omit it.
 
-Run these commands in PowerShell. The last three lines print the paths to Node, the collector script and the frontend directory, in that order.
+**Git** · To use a checkout, run these commands in PowerShell.
 
 ```powershell
 git clone https://github.com/infinitex233/T3-Monitor.git
 Set-Location T3-Monitor
+```
+
+For either installation, run the following commands in the project folder. The last three lines print the paths to Node, the collector script and the frontend directory for the next steps.
+
+```powershell
 npm run build
 (Get-Command node.exe).Source
 (Resolve-Path .\scripts\watch.mjs).Path
@@ -109,8 +131,8 @@ Set these environment variables on the MCP server as needed for a non-default pr
 | --- | --- |
 | Speed | Median generation rate across eligible requests. Very short or unreliable observations are excluded. |
 | TTFT | Mean time from request start to the first text or tool argument delta across valid samples. Earlier reasoning can start the decode window. |
-| Cache | Share of session input tokens read from cache. |
-| Cost | Reported costs take precedence. If any request lacks a price, the session total stays unknown. Hover for the priced subtotal and the number of missing prices. |
+| Cache | Cached input tokens divided by total input tokens. **Cache (partial)** includes only records with both counts available. |
+| Cost | Reported costs take precedence. **Cost subtotal** sums the records with known prices. Hover to see how many records could not be priced. |
 
 For long conversations, the monitor matches earlier turns from local history by ID. While history is loading or has a gap, all four summary values show **—**. You can still inspect individual requests. Hover over a dash to see why the value is unavailable, or over Cost to see any known subtotal.
 

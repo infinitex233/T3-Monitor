@@ -3,6 +3,7 @@ import { reconciles, distinctTurns, providerSessions } from '../shared/reconcile
 import { modelParts, requestNames, runEffort } from '../shared/model-identity.mjs';
 import { contextWindow, matchesWindow } from './context.js';
 import { estimate, identify, priceUsageBucket } from './pricing.js';
+import { stepTotals, addStep, mergeStepTotals, knownCachePct } from './core/stepTotals.js';
 
 // T3 provider turns and context snapshots have different scopes. A context
 // snapshot describes a single prompt and must never enter the usage ledger.
@@ -209,7 +210,15 @@ function requestSteps(turn, records, cascadeId, model, selection) {
     const start = native?.createdAtMs || time(turn.startedAt);
     const end = native ? start+Math.round((native.totalDurationSec??0)*1000) : time(turn.completedAt);
     const input = count(u?.inputTokens);
-    const tokens = split(input,u?.cachedInputTokens,count(u?.outputTokens),u?.reasoningTokens);
+    const cacheKnown=Number.isSafeInteger(u?.inputTokens) && u.inputTokens>=0 &&
+      ((input===0 && u.cachedInputTokens==null) || (Number.isSafeInteger(u.cachedInputTokens) &&
+        u.cachedInputTokens>=0 && u.cachedInputTokens<=input));
+    const tokens = split(input,cacheKnown ? u.cachedInputTokens : 0,count(u?.outputTokens),u?.reasoningTokens);
+    if (!cacheKnown) {
+      // Keep the prompt total without assigning it to either billing category.
+      tokens.unclassifiedInputTokens=input;
+      tokens.inputTokens=tokens.cacheReadTokens=null;
+    }
     const raw = native?.responseModel || native?.modelKey || model;
     const identity = identify(raw,start,native?.source==='agy' ? native : undefined);
     const labels = requestNames(identity,native,model,selectedModel,selectedEffort);
@@ -227,9 +236,7 @@ function requestSteps(turn, records, cascadeId, model, selection) {
       ttftSec,nativeTtftSec:ttftSec,ttftSource:native?.ttftSource,
       totalDurationSec:native?.totalDurationSec ?? (start && end>start ? (end-start)/1000 : null),
       tokPerSec:metric?.value ?? null,selectedSpeedReason:metric?.reason || (!metric ? 'missing_ttft' : null),
-      cacheKnown:u?.inputTokens===0 || (input>0 && Number.isSafeInteger(u?.cachedInputTokens) &&
-        u.cachedInputTokens>=0 && u.cachedInputTokens<=input),
-      cacheHitPct:pct(u?.cachedInputTokens,input),agentId:'main',isMain:true};
+      cacheKnown,cacheHitPct:cacheKnown ? pct(u?.cachedInputTokens,input) : null,agentId:'main',isMain:true};
   });
   if (detailed) memo.set(records, {turn:turn.id,cascadeId,status:turn.status,model,selectedModel,selectedEffort,rows});
   return rows;
@@ -257,17 +264,21 @@ function contextRecords(projection, turn, records) {
   return records[0].createdAtMs>=resetAt ? records : records.filter(r=>r.createdAtMs>=resetAt);
 }
 
-// Session totals and timing statistics must describe the same history.
-// Per-request measurements and priced subtotals remain available during gaps.
-function sessionMetrics(total,samples,incomplete,cacheMissing) {
+// A missing page blocks the summary. Missing fields on loaded steps only
+// affect their own metric. Keep partial values distinct from exact totals.
+function sessionMetrics(total,samples,incomplete) {
   const eligible=incomplete ? [] : samples;
+  const cacheMissing=total.missingCacheCalls>0;
+  const cacheHitPct=knownCachePct(total);
   const speedSummary=summarizeSpeed(eligible.map(forSpeed));
   const ttftSummary=summarizeTtft(eligible.filter(s=>s.ttftSource!=='unavailable'));
   return {
-    incomplete,cacheMissing,speedSummary,avgTokPerSec:speedSummary.avgTokPerSec,ttftSummary,
+    incomplete,cacheMissing,cacheHitPct,speedSummary,avgTokPerSec:speedSummary.avgTokPerSec,ttftSummary,
     sessionCostUsd:!incomplete && total.calls && !total.unpricedCalls ? total.costUsd : null,
+    partialCostUsd:!incomplete && total.unpricedCalls && total.calls>total.unpricedCalls ? total.costUsd : null,
     sessionUnpricedCalls:total.unpricedCalls,
-    sessionCacheHitPct:!incomplete && !cacheMissing ? total.cacheHitPct ?? null : null,
+    sessionCacheHitPct:!incomplete && !cacheMissing ? cacheHitPct : null,
+    partialCacheHitPct:!incomplete && cacheMissing ? cacheHitPct : null,
   };
 }
 
@@ -304,8 +315,8 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
       agentKind:agent?'subagent':'main',agentOrdinal:agent?.index || 0,isMain:!agent,isSubagent:!!agent});
   }
   steps.sort((a,b)=>b.createdAtMs-a.createdAtMs || b.stepIndex-a.stepIndex);
-  const last=steps[0], total=empty();
-  for (const step of steps) add(total,{...step,calls:1,unpricedCalls:Number(step.costUsd==null)});
+  const last=steps[0], total=stepTotals();
+  for (const step of steps) addStep(total,step);
   if (familySamples) for (const sample of samples) familySamples.push(sample);
   const isRunning=agent?.isRunning ?? !!(thread?.isRunning || ['preparing','starting','running','waiting'].includes(thread?.activityRunStatus || thread?.status) ||
     turns.some(t=>t.status==='running') || thread?.latestRun?.status==='running');
@@ -365,7 +376,7 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
     recentSteps:steps,latestTokPerSec:isRunning && recent!==last ? null : last?.tokPerSec ?? null,
     lastKnownTokPerSec:isRunning ? recent?.tokPerSec ?? null : null,
     latestTtftSec:last?.ttftSec ?? null,
-    ...sessionMetrics(total,samples,incomplete,steps.some(s=>!s.cacheKnown)),
+    ...sessionMetrics(total,samples,incomplete),
     latestSpeedReason:last?.selectedSpeedReason,
     latestStepCostUsd:last?.costUsd ?? null,hasReportedUsage:steps.some(s=>s.usageKnown || s.totalTokens>0),
     latestCacheHitPct:last?.cacheHitPct ?? pct(ctx?.cachedInputTokens,ctx?.inputTokens),
@@ -412,8 +423,8 @@ export function conversation(snapshot, now=Date.now()) {
     runningSubagentCount:snapshot.thread?.runningSubagentCount || 0};
   const subagents=children.map(child=>childConversation(child,now,samples));
   const agents=[main,...subagents];
-  const total=empty();
-  for (const unit of agents) add(total,unit);
+  const total=stepTotals();
+  for (const unit of agents) mergeStepTotals(total,unit);
   const running=subagents.filter(a=>a.isRunning);
   const latest=list=>list.reduce((a,b)=>(b.recentSteps[0]?.createdAtMs || b.startedAtMs || 0)>
     (a.recentSteps[0]?.createdAtMs || a.startedAtMs || 0)?b:a);
@@ -430,7 +441,7 @@ export function conversation(snapshot, now=Date.now()) {
     latestTtftSec:active.latestTtftSec,latestSpeedReason:active.latestSpeedReason,
     latestStepCostUsd:active.latestStepCostUsd,latestPromptTokens:active.latestPromptTokens,
     latestCacheHitPct:active.latestCacheHitPct,hasReportedUsage:agents.some(a=>a.hasReportedUsage),
-    ...sessionMetrics(total,samples,incomplete,agents.some(a=>a.cacheMissing)),
+    ...sessionMetrics(total,samples,incomplete),
   };
   return {...main,agents,aggregated,subagents,hasSubagents:true,subagentCount:subagents.length,
     runningSubagentCount:running.length,totalStepCount:stepCount,totalStepsAllAgents:stepCount,

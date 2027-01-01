@@ -32,7 +32,7 @@ import {
 } from '../../store/telemetryStore.js';
 import { uiStore } from '../../store/uiStore.js';
 import { CustomScrollbar } from '../ui/CustomScrollbar.js';
-import { modelParts, runEffort } from '../../../shared/model-identity.mjs';
+import { effortTier, modelParts, runEffort } from '../../../shared/model-identity.mjs';
 
 // Prefer measured effort for the current turn, avoiding stale rows on a reused thread.
 export function activityModelName(unit) {
@@ -349,19 +349,20 @@ export const LiveActivityWidget = defineComponent({
         text: '',
       });
       const mainSep = glass ? null : h('span', { className: 'live-activity-sep', hidden: true, text: '·' });
+      const modelName = glass ? h('span', { className: 'live-model-name' }) : null;
+      const modelEffort = glass ? h('span', { className: 'live-model-effort' }) : null;
       const mainDetail = h('span', {
         className: 'live-activity-detail',
         hidden: true,
-        text: '',
-      });
+      }, [modelName, modelEffort]);
 
       const mainRowEl = h('div', { className: 'live-task-main-row' }, glass
         ? [
             h('div', { className: 'live-info' }, [
               h('div', { className: 'live-task-title-wrap' }, [
-                titleEl, subToggleBtn, ...(hereTagEl ? [hereTagEl] : []),
+                titleEl, mainDetail, hereTagEl,
               ]),
-              mainDetail,
+              subToggleBtn,
               ...(metricsEl ? [metricsEl] : []),
             ]),
             h('span', { className: 'live-status' }, [dotWrap, mainPhase]),
@@ -398,6 +399,8 @@ export const LiveActivityWidget = defineComponent({
           mainProgress,
           mainSep,
           mainDetail,
+          modelName,
+          modelEffort,
           subListEl,
           subScroll,
           subAnimTimer: null,
@@ -767,7 +770,16 @@ export const LiveActivityWidget = defineComponent({
 
           if (refs.mainSep) patchAttr(refs.mainSep, 'hidden', !detailStr);
           patchAttr(refs.mainDetail, 'hidden', !detailStr);
-          patchText(refs.mainDetail, detailStr);
+          if (glass) {
+            // Keep the exact display label, but let only the name ellipsize.
+            const space = detailStr.lastIndexOf(' ');
+            const split = space > 0 && effortTier(detailStr.slice(space + 1)) ? space : detailStr.length;
+            patchText(refs.modelName, detailStr.slice(0, split));
+            patchText(refs.modelEffort, detailStr.slice(split));
+            patchAttr(refs.mainDetail, 'title', detailStr || null);
+          } else {
+            patchText(refs.mainDetail, detailStr);
+          }
 
           if (interactive && !showSessionExtras && !glass) {
             const fullTooltip = `[${convTitle}] ${t('fmt.mainAgent')} · ${mainLabel}${progText ? ` ${progText}` : ''}${detailStr ? ` · ${detailStr}` : ''}`;

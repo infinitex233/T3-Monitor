@@ -6,17 +6,34 @@
 
 **在 T3 Code 输入框里查看生成速度、上下文占用和 Token 费用**
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/badges-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/badges-light.svg" />
-  <img src="assets/badges-light.svg" alt="T3 Code 自定义前端 · 零 npm 运行时依赖 · GPL-3.0-only" width="456" />
-</picture>
+<a href="https://github.com/infinitex233/T3-Monitor/releases/latest"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/infinitex233/T3-Monitor?style=flat-square&amp;labelColor=53516B&amp;color=7054CC" />
+  <img src="https://img.shields.io/github/v/release/infinitex233/T3-Monitor?style=flat-square&amp;labelColor=403E55&amp;color=7054CC" alt="最新稳定版" />
+</picture></a>
+<a href="https://github.com/infinitex233/T3-Monitor/releases"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/downloads/infinitex233/T3-Monitor/total?style=flat-square&amp;labelColor=53516B&amp;color=166DB1" />
+  <img src="https://img.shields.io/github/downloads/infinitex233/T3-Monitor/total?style=flat-square&amp;labelColor=403E55&amp;color=166DB1" alt="发行包总下载量" />
+</picture></a>
+<a href="https://github.com/infinitex233/T3-Monitor/stargazers"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/stars/infinitex233/T3-Monitor?style=flat-square&amp;labelColor=53516B&amp;color=AB5B12" />
+  <img src="https://img.shields.io/github/stars/infinitex233/T3-Monitor?style=flat-square&amp;labelColor=403E55&amp;color=AB5B12" alt="GitHub 星标数" />
+</picture></a>
+<a href="LICENSE"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-GPL--3.0--only-6553B8?style=flat-square&amp;labelColor=53516B" />
+  <img src="https://img.shields.io/badge/license-GPL--3.0--only-6553B8?style=flat-square&amp;labelColor=403E55" alt="许可证 GPL-3.0-only" />
+</picture></a>
+<a href="#安装与启用"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/OS-Windows-2366AC?style=flat-square&amp;labelColor=53516B" />
+  <img src="https://img.shields.io/badge/OS-Windows-2366AC?style=flat-square&amp;labelColor=403E55" alt="Windows 安装说明" />
+</picture></a>
+<a href="#安装与启用"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/npm%20deps-0-087769?style=flat-square&amp;labelColor=53516B" />
+  <img src="https://img.shields.io/badge/npm%20deps-0-087769?style=flat-square&amp;labelColor=403E55" alt="零 npm 运行时依赖" />
+</picture></a>
 
 简体中文 · [English](README.md)
 
-[功能](#功能) · [安装与启用](#安装与启用) · [指标说明](#指标说明) · [更新与排查](#更新与排查) · [本地开发](#本地开发) · [许可](#致谢与许可)
-
-[![Release](https://img.shields.io/github/v/release/infinitex233/T3-Monitor?style=flat-square&label=版本)](https://github.com/infinitex233/T3-Monitor/releases/latest) · [下载源码发行包 ZIP](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip)
+[功能](#功能) · [安装](#安装与启用) · [指标](#指标说明) · [问题排查](#更新与排查) · [更新日志](CHANGELOG.md) · [开发](#本地开发)
 
 </div>
 
@@ -30,23 +47,28 @@
 | --- | --- |
 | **实时监控** | 查看会话汇总，按时间逐条检查请求。点击代理标签可筛选主代理和直属子代理的请求，分别查看各自的上下文窗口。 |
 | **用量统计** | 选择今天、最近 24 小时、7 天、14 天、30 天、全部或自定义区间。查看用量趋势、Token 构成和模型排名，悬停模型名可查看各条路由的费用小计。 |
-| **偏好设置** | 切换简体中文或英语、液态玻璃或经典界面，调整主题色、字号和模型名称显示方式，手动检查更新。 |
+| **偏好设置** | 切换简体中文或英语、液态玻璃或经典界面，调整主题色、字号和模型名称显示方式，一键更新插件。 |
 
 请求明细和用量统计都可以导出为 Excel 工作簿（`.xlsx`），也可以复制为 Markdown 报告。
 
 ## 安装与启用
 
-以下步骤适用于 Windows 桌面端。请先安装 T3 Code 和内置 SQLite 和 Zstandard 的 Node.js。无需运行 `npm install`，也无需单独安装 AGY Monitor。
+以下步骤适用于 Windows 桌面端。请先安装 T3 Code 和 Node.js。Node.js 需内置 SQLite 和 Zstandard。无需运行 `npm install`，也无需单独安装 AGY Monitor。
 
 ### 1. 构建自定义前端
 
-下载 [t3-monitor.zip](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip)，解压并在 t3-monitor 目录打开 PowerShell，直接从下方第三行开始运行。只有前两行的克隆方式需要 Git。请使用带更新清单的发布附件，GitHub 自动生成的 Source code 压缩包无法原地更新。
+**发行包安装**　从 v0.1.2 起，可下载 [t3-monitor.zip](https://github.com/infinitex233/T3-Monitor/releases/latest/download/t3-monitor.zip)，解压后在 `t3-monitor` 目录打开 PowerShell。这个附件包含一键更新所需的文件清单。GitHub 自动生成的 Source code 压缩包缺少这份清单。
 
-在 PowerShell 中运行以下命令。最后三行会依次输出下一步要用的 Node 路径、采集脚本路径和前端目录。
+**Git 安装**　在 PowerShell 中克隆仓库并进入项目目录。
 
 ```powershell
 git clone https://github.com/infinitex233/T3-Monitor.git
 Set-Location T3-Monitor
+```
+
+两种方式都需要在项目目录中运行以下命令。最后三行依次输出 Node、采集脚本和前端目录的路径，供后续配置使用。
+
+```powershell
 npm run build
 (Get-Command node.exe).Source
 (Resolve-Path .\scripts\watch.mjs).Path
@@ -109,8 +131,8 @@ node scripts/telemetry.mjs status
 | --- | --- |
 | 速度 | 取有效请求生成速度的中位数。过短或无法可靠测量的片段不参与计算。 |
 | 首字延迟 | 从请求开始到首个正文或工具参数增量的时间，取有效样本的平均值。更早出现的推理内容可以用于计算生成速度。 |
-| 缓存命中率 | 会话中从缓存读取的输入 Token 占全部输入 Token 的比例。 |
-| 费用 | 优先采用已上报的费用。只要还有请求缺价，会话总额就显示为未知。悬停可查看已计价小计和缺价数量。 |
+| 缓存命中率 | 用缓存读取量除以总输入量。若部分记录缺少输入量或缓存数据，只统计两项都已知的记录，标为“缓存（部分）”。 |
+| 费用 | 优先采用已上报的费用。若只有部分记录可计价，显示“费用小计”。悬停可查看未计价的记录数。 |
 
 长会话会按轮次 ID 从本机历史补齐较早的请求。历史正在加载或仍有缺口时，会话总览的四项指标都显示为 **—**，已加载的请求明细仍可查看。悬停在横线上可查看原因，费用一栏还会显示已计价部分的小计。
 

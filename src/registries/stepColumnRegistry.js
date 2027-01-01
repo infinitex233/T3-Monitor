@@ -40,7 +40,7 @@ export function resolveStepTokenParts(st) {
     st?.responseTokens != null
       ? Math.max(0, Number(st.responseTokens))
       : Math.max(0, outTok - thinkTok);
-  const totalTok = inTok + cacheTok + outTok;
+  const totalTok = inTok + cacheTok + outTok + (st?.unclassifiedInputTokens || 0);
   const ctxTok = Math.max(0, Number(st?.contextTokens ?? totalTok));
   return { inTok, cacheTok, outTok, thinkTok, respTok, totalTok, ctxTok };
 }
@@ -551,10 +551,10 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
     key: 'cache',
     thLabel: () => t('stepCol.cache.th'),
     sigPart: (st) =>
-      `${st.cacheHitPct ?? 0}:${(st.inputTokens || 0) + (st.cacheReadTokens || 0) > 0 ? 1 : 0}`,
+      `${st.cacheHitPct ?? ''}:${(st.inputTokens || 0) + (st.cacheReadTokens || 0) > 0 ? 1 : 0}`,
     sortValue: (st) => {
       const prompt = Number(st?.inputTokens || 0) + Number(st?.cacheReadTokens || 0);
-      return prompt > 0 ? finiteSortNum(st?.cacheHitPct ?? 0) : null;
+      return prompt > 0 && st.cacheHitPct != null ? finiteSortNum(st.cacheHitPct) : null;
     },
     createCell: () => {
       const valEl = h('span', {
@@ -570,7 +570,7 @@ export const STEP_COLUMN_REGISTRY = Object.freeze({
       patchAttr(
         refs.valEl,
         'class',
-        `cell-value ${getCacheToneClass(st.cacheHitPct ?? 0, promptTokens)}`
+        `cell-value ${st.cacheHitPct == null ? 'tone-muted' : getCacheToneClass(st.cacheHitPct, promptTokens)}`
       );
     },
   },

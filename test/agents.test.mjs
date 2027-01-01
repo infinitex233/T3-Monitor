@@ -6,6 +6,9 @@ import { acceptThread, resolveScopedConversation, telemetryStore } from '../src/
 import { nativeHistory } from '../src/native.js';
 import { buildCapsuleSlotContext } from '../src/components/widgets/CapsuleBarWidget.js';
 import { activityModelName } from '../src/components/widgets/LiveActivityWidget.js';
+import { resolveCapsuleMetricPresentation, resolveOverviewMetricCell } from '../src/registries/metricRegistry.js';
+import { i18nStore, setI18nLanguage } from '../src/i18n/index.js';
+import { buildStepsMarkdownReport, buildStepsXlsx } from '../src/core/reportExporter.js';
 
 const task={id:'task',childThreadId:'child',threadId:'root',startedAt:100,status:'running'};
 const shell={id:'child',lineage:{relationshipToParent:'subagent',parentThreadId:'root'}};
@@ -410,6 +413,8 @@ test('a real gap hides session metrics together while retaining detail and the k
   assert.equal(partial.ttftSummary.avgSec,null);
   assert.equal(partial.sessionCacheHitPct,null);
   assert.equal(partial.sessionCostUsd,null);
+  assert.equal(partial.partialCostUsd,null);
+  assert.equal(partial.partialCacheHitPct,null);
   assert.equal(partial.latestTokPerSec,50);
   assert.equal(partial.latestTtftSec,2);
   assert.equal(partial.latestCacheHitPct,30);
@@ -428,7 +433,7 @@ test('a real gap hides session metrics together while retaining detail and the k
   assert.ok(ready.sessionCostUsd>partial.costUsd);
 });
 
-test('a child missing input counters leaves only cache and cost unknown for the family',()=>{
+test('a child missing input counters preserves the known family cache rate and priced subtotal',()=>{
   const snapshot={threadId:'root',projection:detail('root'),requests:{t:[row(100,50,2,30)]},
     children:[{cascadeId:'child',agentId:'child',requests:{$turns:[{id:'c',status:'completed',
       turnTokenUsage:{usageStatus:'partial',outputTokens:10}}]}}]};
@@ -438,9 +443,87 @@ test('a child missing input counters leaves only cache and cost unknown for the 
   assert.equal(aggregated.sessionCacheHitPct,null);
   assert.equal(aggregated.sessionCostUsd,null);
   assert.equal(aggregated.sessionUnpricedCalls,1);
+  assert.equal(aggregated.partialCacheHitPct,30);
+  assert.equal(aggregated.partialCostUsd,aggregated.costUsd);
   assert.ok(aggregated.costUsd>0);
   assert.equal(aggregated.avgTokPerSec,50);
   assert.equal(aggregated.ttftSummary.avgSec,2);
+});
+
+test('one failed child in ten keeps weighted cache coverage and priced records across views',t=>{
+  const language=i18nStore.getState().language;
+  t.after(()=>setI18nLanguage(language));
+  setI18nLanguage('en-US');
+  const children=Array.from({length:10},(_,i)=>({
+    agentId:'c'+i,cascadeId:'c'+i,index:i+1,requests:{$turns:[i===4
+      ? {id:'bad',status:'failed',turnTokenUsage:{usageStatus:'unavailable'}}
+      : bill('ok',i+1)]},
+  }));
+  const main=bill('main',12);
+  main.turnTokenUsage={...main.turnTokenUsage,inputTokens:900,cachedInputTokens:810};
+  const snapshot={threadId:'root',requests:{$turns:[main]},children};
+  const activeConversation=conversation(snapshot);
+  const {aggregated:active,subagents}=activeConversation;
+  assert.equal(active.calls,11);
+  assert.equal(active.partialCacheHitPct,45);
+  assert.equal(active.partialCostUsd,active.costUsd);
+  assert.equal(active.sessionUnpricedCalls,1);
+  assert.equal(active.missingCacheCalls,1);
+  assert.equal(resolveOverviewMetricCell('avg_cache',{active}).valueText,'45%');
+  assert.equal(resolveOverviewMetricCell('session_cost',{active}).summaryLabel,'Cost subtotal');
+  for(const key of ['avg_cache','session_cost'])
+    assert.equal(resolveOverviewMetricCell(key,{active:subagents[4]}).valueText,'—');
+  const slot=buildCapsuleSlotContext({activeConversation},{aggregated:active});
+  assert.match(resolveCapsuleMetricPresentation('session_cost',slot,100).text,/^\$.*\+\?$/);
+  const rows=resolveScopedConversation({activeConversation},'all','main',true).aggregated.recentSteps;
+  for(const locale of ['zh-CN','en-US']){
+    setI18nLanguage(locale);
+    const md=buildStepsMarkdownReport(rows,{locale});
+    const xml=Buffer.from(buildStepsXlsx(rows,{locale})).toString('utf8');
+    for(const report of [md,xml]){
+      assert.ok(report.includes(locale==='en-US'?'45.0% (partial)':'45.0%（部分）'));
+      assert.match(report,/\$[\d.]+ \+ \?/);
+    }
+  }
+  children[4].requests={$turns:[bill('bad',5)]};
+  const ready=conversation(snapshot).aggregated;
+  assert.equal(ready.partialCacheHitPct,null);
+  assert.equal(ready.partialCostUsd,null);
+  assert.equal(ready.sessionCacheHitPct,810*100/1900);
+  assert.ok(ready.sessionCostUsd>active.partialCostUsd);
+});
+
+test('missing or invalid cache data cannot dilute a real zero hit rate or erase a priced zero',t=>{
+  const language=i18nStore.getState().language;
+  t.after(()=>setI18nLanguage(language));
+  setI18nLanguage('zh-CN');
+  const first=bill('zero',1);
+  const invalid=bill('bad',2);
+  invalid.turnTokenUsage.cachedInputTokens=101;
+  const active=conversation({threadId:'root',requests:{$turns:[first,invalid]}});
+  assert.equal(active.partialCacheHitPct,0);
+  assert.equal(active.knownPromptTokens,100);
+  assert.equal(active.recentSteps[0].cacheHitPct,null);
+  assert.equal(active.recentSteps[0].cacheReadTokens,null);
+  assert.equal(active.recentSteps[0].inputTokens,null);
+  assert.equal(active.unclassifiedInputTokens,100);
+  assert.equal(active.inputTokens,100);
+  assert.equal(active.cacheReadTokens,0);
+  assert.equal(active.totalTokens,300);
+  const md=buildStepsMarkdownReport(active.recentSteps,{locale:'en-US'});
+  assert.match(md,/300 \(Fresh input 100 \/ Cache 0 · 0% \(partial\) \/ Unclassified input 100 \/ Output 100\)/);
+  const xml=Buffer.from(buildStepsXlsx(active.recentSteps,{locale:'en-US'})).toString('utf8');
+  assert.match(xml,/Unclassified Input/);
+  assert.doesNotMatch(xml,/<c r="[IJ]2"[^>]*><v>100<\/v>/);
+  for (const [cell,value] of [['S2',100],['I4',100],['J4',0],['S4',100],['F3',300],['K3',100]])
+    assert.match(xml,new RegExp('<c r="'+cell+'"[^>]*><v>'+value+'</v>'));
+  assert.equal(resolveOverviewMetricCell('avg_cache',{active}).valueText,'0%');
+  first.turnTokenUsage.inputTokens=first.turnTokenUsage.outputTokens=0;
+  const zero=conversation({threadId:'root',requests:{$turns:[first,invalid]}});
+  assert.equal(zero.partialCostUsd,0);
+  assert.equal(zero.partialCacheHitPct,null);
+  assert.equal(resolveOverviewMetricCell('avg_cache',{active:zero}).valueText,'—');
+  assert.equal(resolveOverviewMetricCell('session_cost',{active:zero}).valueText,'$0.00');
 });
 
 test('a family larger than the former cache remains loaded and is released on navigation',async t=>{

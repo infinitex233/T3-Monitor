@@ -912,13 +912,16 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   color: var(--lg-ink-2);
   box-shadow: none;
   border: none;
-  padding: 2px 3px;
+  max-width: 100%;
+  margin-inline-start: -3px;
+  padding: 1px 3px;
   font-size: var(--fs-md);
   font-weight: 500;
 }
 
-.is-tabular .live-sub-toggle.is-expanded .live-sub-toggle-label {
-  display: none;
+.is-tabular .live-sub-toggle-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 [data-ui-theme="liquid-glass"] .is-tabular :is(.live-sub-toggle, .live-task-title):hover {
@@ -967,9 +970,9 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
 }
 
 .is-tabular .live-task-title-wrap {
-  flex: 0 1 auto;
-  gap: 3px;
-  max-width: 100%;
+  flex: 0 0 100%;
+  align-items: baseline;
+  gap: 0.6em;
 }
 
 .is-tabular .live-sub-role {
@@ -988,6 +991,27 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
+}
+
+/* Prefer the full model, keeping a readable part of even a long session title. */
+.is-tabular .live-activity-detail {
+  display: inline-flex;
+  flex-shrink: 0;
+  max-width: calc(100% - min(32%, 10em) - 0.6em);
+}
+
+.is-tabular .live-task-title-wrap:has(.wm-session-tag:not([hidden])) .live-activity-detail {
+  max-width: 50%;
+}
+
+.is-tabular .live-model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.is-tabular .live-model-effort {
+  flex: none;
+  white-space: pre;
 }
 
 .is-tabular .live-status {
@@ -1046,7 +1070,6 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
     grid-template-columns: minmax(0, 1fr) fit-content(38%) 3.8em;
   }
 
-  .is-tabular .live-sub-toggle-label,
   .is-tabular .wm-task-metrics {
     display: none;
   }

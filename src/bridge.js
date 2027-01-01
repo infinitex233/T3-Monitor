@@ -12,8 +12,12 @@ function subscribeRuntime(listener) {
 }
 
 function activate(next) {
-  if (next===runtime || typeof next.attach!=='function' || typeof next.watchThreads!=='function' ||
-      typeof next.onUpgrade!=='function') throw new Error('Incompatible monitor runtime');
+  // React reads these exports on its next render, outside the rollback below.
+  const required=[next.attach,next.watchThreads,next.onUpgrade,next.subscribe,next.queryKey,
+    next.usageRequest,next.acceptUsage,next.combineUsage,next.telemetryStore?.getState,
+    next.telemetryStore?.subscribe,next.uiStore?.getState,next.uiStore?.setState];
+  if (next===runtime || required.some(fn=>typeof fn!=='function'))
+    throw new Error('Incompatible monitor runtime');
   const previous=runtime;
   next.uiStore.setState({activeView:previous.uiStore.getState().activeView},{sync:true});
   next.onUpgrade(activate);

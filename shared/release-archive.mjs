@@ -78,5 +78,5 @@ export function sha256(data) { return createHash('sha256').update(data).digest('
 // The release installer never manages generated assets, user data or Git metadata.
 export function releasePath(name) {
   return safeName(name) && !name.split('/').some(part=>part.startsWith('.')) &&
-    /^(?:(?:backend|shared|scripts)\/[\w-]+\.mjs|src\/[\w/-]+\.(?:js|css|png|svg)|assets\/[\w-]+\.svg|third-party\/T3-Code-MIT\.txt|trajectory-metrics\.mjs|LICENSE|README(?:\.zh-CN)?\.md|package\.json)$/.test(name);
+    /^(?:(?:backend|shared|scripts)\/[\w-]+\.mjs|src\/[\w/-]+\.(?:js|css|png|svg)|assets\/[\w-]+\.svg|third-party\/T3-Code-MIT\.txt|trajectory-metrics\.mjs|LICENSE|CHANGELOG\.md|README(?:\.zh-CN)?\.md|package\.json)$/.test(name);
 }

@@ -113,7 +113,7 @@ export const MetricMatrixWidget = defineComponent({
           settings,
           hasSubagents,
         });
-        if (!isHoverMetrics) return { ...cell, label: t('ovSummary.' + key) };
+        if (!isHoverMetrics) return { ...cell, label: cell.summaryLabel ?? t('ovSummary.' + key) };
         if (isHoverMetrics && cell.key === 'cache_hit') {
           return {
             ...cell,
@@ -130,6 +130,7 @@ export const MetricMatrixWidget = defineComponent({
         createRow: createMetricCellNode,
         updateRow: (refs, cell) => {
           patchText(refs.labelSpan, cell.label);
+          patchAttr(refs.labelSpan, 'title', cell.title || null);
           patchSvgIcon(refs.iconSvg, cell.icon);
           refs.iconSvg.setAttribute('width', String(cell.iconSize));
           refs.iconSvg.setAttribute('height', String(cell.iconSize));

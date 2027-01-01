@@ -145,9 +145,11 @@ window.showSummary=(count=0,subs=0,modelKey='auto/gpt-6.3-astra',history='ready'
   });
   const turns=[{id:'old',status:'completed',startedAt:now-20000},{id:'t',status:'completed',startedAt:now-10000}];
   const requests={t:[row(10000,9000,600,4,3)]};
-  if (history==='ready') Object.assign(requests,{$turns:turns,old:[row(20000,6000,200,2,5)]});
+  if (history==='ready' || history==='partial') Object.assign(requests,{$turns:turns,old:[row(20000,6000,200,2,5)]});
+  const children=history==='partial' ? [{cascadeId:'failed',agentId:'failed',index:1,
+    requests:{$turns:[{id:'f',status:'failed',turnTokenUsage:{usageStatus:'unavailable'}}]}}] : [];
   acceptThread({directory,thread:{id:'A',stepCount:2},historyPending:history==='loading',
-    environmentId:'test',context:{usedTokens:10600,maxTokens:50000},requests,
+    environmentId:'test',context:{usedTokens:10600,maxTokens:50000},requests,children,
     projection:{thread:{id:'A'},providerTurns:turns.slice(-1)}});
 };
 window.showBreakdown=(input,localInput)=>{
@@ -190,12 +192,15 @@ telemetryStore.subscribe(s=>s.selectedTimeRange,()=>showUsage(),{immediate:false
 </script></html>"""
 
 updates=[]
+upgrade_probe=None
 def intercept(route):
     url = urlsplit(route.request.url)
     if url.hostname=='127.0.0.1' and url.path=='/t3-monitor/update':
         headers={'Access-Control-Allow-Origin':'http://localhost','Access-Control-Allow-Headers':'X-Monitor-Action'}
         if route.request.method=='OPTIONS':
             return route.fulfill(status=204,headers=headers)
+        if upgrade_probe:
+            return route.fulfill(headers=headers,json={'status':'upToDateMsg','version':'2.3.3'})
         updates.append(route.request.headers['x-monitor-action'])
         return route.fulfill(headers=headers,json=[{'status':'upToDateMsg'},
             {'status':'available','version':'2.3.4','id':'a'*64},{'status':'updateDirty'},
@@ -205,6 +210,15 @@ def intercept(route):
         return route.abort()
     if url.path == "/":
         return route.fulfill(body=html,content_type="text/html")
+    if upgrade_probe and url.path=='/monitor/package.json' and url.query:
+        return route.fulfill(json={'bundle':'monitor-'+upgrade_probe,'version':'2.3.3'})
+    if url.path in ['/monitor-incompatible/src/host.js','/monitor-delayed/src/host.js']:
+        bundle=url.path.split('/')[1]
+        probe="export const queryKey=undefined;" if bundle=='monitor-incompatible' else \
+            "await new Promise(resolve=>window.finishImport=resolve);"
+        return route.fulfill(content_type='text/javascript',body="export * from '/monitor/src/host.js';"+
+            "export const manifest={version:'2.3.3',bundle:'"+bundle+"'};"+
+            "export function onUpgrade(){window.probeActivated=true;}"+probe)
     if url.path.startswith('/monitor/local/'):
         if url.path.endswith('/index.json'):
             return route.fulfill(json={'D':{'child':True,'stepCount':2,'revision':'history'}})
@@ -381,7 +395,7 @@ with sync_playwright() as p:
             cells.every(cell=>getComputedStyle(cell).boxShadow==='none' &&
               getComputedStyle(cell).backgroundColor==='rgba(0, 0, 0, 0)' &&
               [...cell.children].every(centered) &&
-              [...cell.querySelectorAll('.cell-num,.cell-value')].every(el=>el.scrollWidth<=el.clientWidth+1));
+              [...cell.querySelectorAll('.cell-label,.cell-num,.cell-value')].every(el=>el.scrollWidth<=el.clientWidth+1));
         }""",columns)
     check_summary_layout(4)
     expect(summary_labels).to_have_text(['速度','首字','缓存','费用'])
@@ -391,7 +405,24 @@ with sync_playwright() as p:
         expect(values).to_have_text(['—']*4)
         expect(summary.locator('.cell-value').first).to_have_attribute('title',re.compile(hint))
         expect(summary.locator('.cell-value').last).to_have_attribute('title',re.compile('已计价小计'))
+    page.evaluate("showSummary(0,0,undefined,'partial')")
+    expect(summary_labels).to_have_text(['速度','首字','缓存（部分）','费用小计'])
+    expect(values).to_have_text(['120','3.0','75%','$0.078'])
+    expect(summary.locator('.cell-value').nth(2)).to_have_attribute('title',re.compile('已排除 1 条'))
+    expect(summary.locator('.cell-value').last).to_have_attribute('title',re.compile('1 条记录无法计价'))
+    check_summary_layout(4)
+    shot('summary-partial')
+    page.evaluate("changeSettings({language:'en-US'})")
+    expect(summary_labels).to_have_text(['Speed','TTFT','Cache (partial)','Cost subtotal'])
+    expect(summary.locator('.cell-value').last).to_have_attribute('title',re.compile('Unpriced records: 1'))
+    check_summary_layout(4)
+    page.set_viewport_size({"width":390,"height":740})
+    shot('summary-partial-narrow')
+    check_summary_layout(2)
+    page.set_viewport_size({"width":1160,"height":860})
+    page.evaluate("changeSettings({language:'zh-CN'})")
     page.evaluate('showSummary()')
+    expect(summary_labels).to_have_text(['速度','首字','缓存','费用'])
     expect(summary.locator('.cell-value[title]')).to_have_count(0)
     expect(values.nth(0)).to_have_text('120')
     expect(values.nth(1)).to_have_text('3.0')
@@ -412,6 +443,34 @@ with sync_playwright() as p:
     expect(activity.locator('.live-activity-detail')).to_have_text('6.3-astra')
     expect(activity.locator('.live-activity-phase')).to_have_text('运行中')
     assert '步' not in activity.inner_text()
+    def check_activity_layout(card, *, children, long_model=False):
+        main=card.locator('.live-task-main-row')
+        title=main.locator('.live-task-title')
+        model=main.locator('.live-activity-detail')
+        name=model.locator('.live-model-name')
+        effort=model.locator('.live-model-effort')
+        toggle=main.locator('.live-sub-toggle')
+        expect(effort).to_have_text('high')
+        assert model.get_attribute('title')==model.text_content()
+        assert name.evaluate('el=>el.scrollWidth>el.clientWidth+1')==long_model
+        assert title.evaluate('el=>el.clientWidth>0 && el.scrollWidth>el.clientWidth')
+        def mid(box):
+            return box['y']+box['height']/2
+        line,detail=title.bounding_box(),model.bounding_box()
+        assert abs(mid(line)-mid(detail))<2 and line['x']+line['width']<detail['x']
+        assert effort.evaluate('el=>el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1')
+        row=main.bounding_box()
+        for selector in ('.live-status','.live-activity-elapsed'):
+            assert abs(mid(main.locator(selector).bounding_box())-mid(row))<1
+        assert main.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+        if children:
+            label=toggle.locator('.live-sub-toggle-label')
+            expect(label).to_be_visible()
+            child=label.bounding_box()
+            assert child['y']>=line['y']+line['height']-1 and abs(child['x']-line['x'])<1
+        else:
+            expect(toggle).to_be_hidden()
+            assert abs(mid(line)-mid(row))<1
     # The default panel shares one scrollport. Inspect actual glyph bounds at its lower edge.
     for width in (1160,390):
         page.set_viewport_size({"width":width,"height":860})
@@ -420,7 +479,7 @@ with sync_playwright() as p:
               const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
               const now=Date.now(), id='layout';
               const modelSelection={model:'auto/gpt-6.3-astra',options:[{id:'reasoningEffort',value:'high'}]};
-              const thread={id,title:'明细列表与上下文窗口对齐',modelSelection,status:count<0?'idle':'running'};
+              const thread={id,title:'检查长会话的上下文与用量统计以及主会话和子代理的明细对齐',modelSelection,status:count<0?'idle':'running'};
               const directory=new Map([[id,{cascadeId:id,title:thread.title}]]);
               if(extra)directory.set('other',{cascadeId:'other',title:'hi',isRunning:true,modelSelection});
               const children=Array.from({length:Math.max(0,count)},(_,i)=>{
@@ -436,6 +495,8 @@ with sync_playwright() as p:
                 context:{usedTokens:78200,maxTokens:258400}});
             }""",[count,extra])
             edges()
+            if count>=0:
+                check_activity_layout(activity.first,children=count>0)
             if count>0:
                 expect(activity.first.locator('.live-sub-model:visible')).to_have_text('helium xhigh')
                 expect(activity.first.locator('.live-activity-detail')).to_have_text('6.3-astra high')
@@ -462,6 +523,28 @@ with sync_playwright() as p:
               return true;
             }"""), (width,count,extra)
             assert abs(panel.bounding_box()['height']-620)<1
+        page.evaluate("""async ()=>{
+          const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
+          window.showActivity=(model,count)=>{
+            const id='parent', modelSelection={model,options:[{id:'reasoningEffort',value:'high'}]};
+            const thread={id,title:'检查长会话的上下文与用量统计以及主会话和子代理的明细对齐',modelSelection,status:'running'};
+            const children=Array.from({length:count},(_,i)=>({cascadeId:'child'+i,agentId:'child'+i,index:i+1,
+              agentKind:'subagent',isRunning:false,thread:{id:'child'+i},role:'核对明细'}));
+            acceptThread({thread,children,environmentId:'test',directory:new Map(),projection:{thread,providerTurns:[]}});
+          };
+          showActivity('auto/gpt-6.3-astra-'+ 'extended-'.repeat(8)+'preview',6);
+        }""")
+        expect(activity.locator('.live-sub-toggle')).to_have_text('6 个子代理')
+        check_activity_layout(activity,children=True,long_model=True)
+        page.evaluate("showActivity('auto/gpt-6.3-astra',6)")
+        expect(activity.locator('.live-activity-detail')).to_have_text('6.3-astra high')
+        check_activity_layout(activity,children=True)
+        shot('activity-'+str(width))
+        before=activity.bounding_box()
+        page.evaluate("showActivity('auto/gpt-6.3-astra',0)")
+        expect(activity.locator('.live-sub-toggle')).to_be_hidden()
+        check_activity_layout(activity,children=False)
+        assert activity.bounding_box()['height']<before['height']
     page.set_viewport_size({"width":1160,"height":860})
     page.evaluate('watchFamily()')
     page.wait_for_function('retryReady()')
@@ -729,6 +812,13 @@ with sync_playwright() as p:
     page.get_by_text('曲线',exact=True).first.click()
     page.get_by_text('点阵',exact=True).first.click()
     page.get_by_text('列表',exact=True).first.click()
+    # A full Live panel, Usage and Settings share the same vertical bounds.
+    page.evaluate('longFamily()')
+    expect(table.locator('.step-vsizer [data-col=agent]')).to_have_text('子10')
+    def panel_bounds():
+        box=panel.bounding_box()
+        return box['y'],box['height']
+    live_bounds=panel_bounds()
     usage_tab=page.get_by_text("用量统计",exact=True).first
     usage_tab.click()
     page.evaluate('pendingUsage()')
@@ -742,6 +832,7 @@ with sync_playwright() as p:
     filter_box=filters.bounding_box()
     page.evaluate('showUsage()')
     shot("usage")
+    assert panel_bounds()==live_bounds
     assert '当前环境' not in panel.locator('.cons-badge:visible').first.inner_text()
     assert panel.bounding_box()==cold and filters.bounding_box()==filter_box
     assert '$0.42' in panel.inner_text()
@@ -839,6 +930,8 @@ with sync_playwright() as p:
     expect(peak).to_contain_text('12/30')
     page.get_by_text("偏好设置",exact=True).first.click()
     shot("settings")
+    assert panel_bounds()==live_bounds
+    assert panel.locator('.settings-tab-stack').evaluate('el=>el.scrollHeight<=el.clientHeight+1')
     row=panel.locator('.settings-maintenance')
     logo=row.locator('.settings-version-badge img.settings-version-logo')
     expect(logo).to_be_visible()
@@ -903,6 +996,19 @@ with sync_playwright() as p:
     assert box['y'] + box['height'] <= cap.bounding_box()['y']
     page.get_by_text("偏好设置",exact=True).first.click()
     page.evaluate("window.draft=document.querySelector('textarea'); draft.value='unsent'")
+    # Reject incompatible React bindings before activation, and ignore an
+    # otherwise compatible module which finishes importing after navigation.
+    upgrade_probe='incompatible'
+    check.click()
+    expect(panel.get_by_text('已更新，请重新加载前端',exact=True)).to_be_visible()
+    upgrade_probe='delayed'
+    check.click()
+    page.wait_for_function('!!window.finishImport')
+    page.evaluate("switchThread('C'); window.finishImport()")
+    page.evaluate("async ()=>{await import('/monitor-delayed/src/host.js'); await new Promise(requestAnimationFrame)}")
+    expect(check).to_be_enabled()
+    assert not page.evaluate('window.probeActivated')
+    upgrade_probe=None
     for version in ['2.3.5','2.3.7']:
         check.click()
         expect(row.locator('.settings-version-badge')).to_contain_text('v'+version)

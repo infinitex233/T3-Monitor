@@ -167,10 +167,11 @@ export function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumf
   }
 
   if (metricKey === 'cost' || metricKey === 'session_cost') {
+    const partial = slotCtx.hasTelemetry && metricKey === 'session_cost' && slotCtx.partialCostUsd != null;
     const costVal = !slotCtx.hasTelemetry
       ? null
       : metricKey === 'session_cost'
-        ? slotCtx.sessionCost
+        ? slotCtx.sessionCost ?? slotCtx.partialCostUsd
         : slotCtx.stepCost;
     const toneClass =
       metricKey === 'cost' && slotCtx.hasTelemetry && costVal != null
@@ -183,7 +184,8 @@ export function resolveCapsuleMetricPresentation(metricKey, slotCtx, ringCircumf
       textClass: 'wm-slot-text wm-cost-text',
       showRing: false,
       dashOffset: ringCircumference,
-      text: slotCtx.hasTelemetry ? formatCompactCapsuleCost(costVal) : '--',
+      text: slotCtx.hasTelemetry ? formatCompactCapsuleCost(costVal) + (partial ? '+?' : '') : '--',
+      title: partial ? t('ovSummary.missingPrices', { count: slotCtx.sessionUnpricedCalls }) : null,
       toneClass,
       running: false,
       warn: toneClass === 'tone-warn',
@@ -354,13 +356,15 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
   }
 
   if (metricKey === 'avg_cache') {
-    const avgCache = active.sessionCacheHitPct;
+    const avgCache = active.sessionCacheHitPct ?? active.partialCacheHitPct;
     const hasAvg = hasAnySteps && avgCache != null && Number.isFinite(Number(avgCache));
-    const promptTok = Number(active.inputTokens || 0) + Number(active.cacheReadTokens || 0);
+    const promptTok = active.knownPromptTokens ?? (Number(active.inputTokens || 0) + Number(active.cacheReadTokens || 0));
     const cacheTone = hasAvg ? getCacheToneClass(avgCache, promptTok) : '';
     return {
       key: 'avg_cache',
-      title: historyHint || (!hasAvg ? t('ovSummary.noCache') : ''),
+      summaryLabel: active.partialCacheHitPct != null ? t('ovSummary.partialCache') : null,
+      title: historyHint || (!hasAvg ? t('ovSummary.noCache') : active.missingCacheCalls
+        ? t('ovSummary.missingCache', { count: active.missingCacheCalls }) : ''),
       label: t('ovMetric.avg_cache'),
       icon: 'layers',
       iconSize: 11,
@@ -374,7 +378,7 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
 
   if (metricKey === 'step_cost' || metricKey === 'session_cost') {
     const stepCost = active.latestStepCostUsd;
-    const sessCost = active.sessionCostUsd;
+    const sessCost = active.sessionCostUsd ?? active.partialCostUsd;
     const stepCostText =
       !hasAnySteps && stepCost == null ? '—' : formatUsd(stepCost, { precise: true });
     const totalCostText =
@@ -394,18 +398,19 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
         isPulsing: false,
         valueText: stepCostText,
         valueClass: costTone ? `cell-value ${costTone}` : 'cell-value',
-        subText: t('ovMetric.subTotalCost', { cost: totalCostText }),
+        subText: t('ovMetric.subTotalCost', { cost: totalCostText + (active.partialCostUsd != null ? ' + ?' : '') }),
         subClass: 'cell-sub',
       };
     }
 
     const amount = formatUsd(active.costUsd, { precise: true });
     const priced = active.calls > active.sessionUnpricedCalls;
-    const subtotal = priced && sessCost == null ? t('ovSummary.subtotal', { amount }) : '';
+    const subtotal = priced && active.sessionCostUsd == null ? t('ovSummary.subtotal', { amount }) : '';
     const missing = active.sessionUnpricedCalls
       ? t('ovSummary.missingPrices', { count: active.sessionUnpricedCalls }) : '';
     return {
       key: 'session_cost',
+      summaryLabel: active.partialCostUsd != null ? t('ovSummary.partialCost') : null,
       title: [historyHint, missing, subtotal].filter(Boolean).join(' · '),
       label: t('ovMetric.session_cost'),
       icon: 'dollar',
@@ -420,7 +425,7 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
 
   if (metricKey === 'cache_hit') {
     const latestCache = active.latestCacheHitPct;
-    const avgCache = active.sessionCacheHitPct ?? active.latestCacheHitPct;
+    const avgCache = active.sessionCacheHitPct ?? active.partialCacheHitPct;
     const hasLatest = hasAnySteps && latestCache != null && Number.isFinite(Number(latestCache));
     const hasAvg = hasAnySteps && avgCache != null && Number.isFinite(Number(avgCache));
     const cacheTone = hasLatest ? getCacheToneClass(latestCache, active.latestPromptTokens) : '';
@@ -433,7 +438,7 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
       valueText: hasLatest ? formatCachePct(latestCache) : '—',
       valueClass: cacheTone ? `cell-value ${cacheTone}` : 'cell-value',
       subText: t('ovMetric.subAvgCache', {
-        val: hasAvg ? formatCachePct(avgCache) : '—',
+        val: hasAvg ? formatCachePct(avgCache) + (active.partialCacheHitPct != null ? '*' : '') : '—',
       }),
       subClass: 'cell-sub',
     };
@@ -453,7 +458,7 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
       valueText: active.hasReportedUsage === false || (!hasAnySteps && !totalTok) ? '—' : formatTokens(totalTok),
       valueClass: 'cell-value',
       subText: t('ovMetric.subInOutTokens', {
-        inTok: formatTokens(inTok + cacheTok),
+        inTok: formatTokens(inTok + cacheTok + (active.unclassifiedInputTokens || 0)),
         outTok: formatTokens(outTok),
       }),
       subClass: 'cell-sub',

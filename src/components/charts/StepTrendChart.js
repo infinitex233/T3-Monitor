@@ -87,6 +87,7 @@ function toFiniteNonNegative(val) {
 }
 
 function resolveStepCachePct(st) {
+  if (st?.cacheKnown === false) return null;
   const direct = toFiniteNonNegative(st?.cacheHitPct);
   if (direct != null) return direct;
   const inTok = Math.max(0, Number(st?.inputTokens || 0));
