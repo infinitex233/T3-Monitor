@@ -38,6 +38,12 @@ export const SVG_ICON_DEFS = Object.freeze({
     { tag: 'path', attrs: { d: 'M5 6.2L8 3.2l3 3' } },
     { tag: 'path', attrs: { d: 'M5 9.8L8 12.8l3-3' } },
   ],
+  agents: [
+    { tag: 'rect', attrs: { x: '1.5', y: '2', width: '5', height: '4', rx: '1' } },
+    { tag: 'rect', attrs: { x: '9.5', y: '2', width: '5', height: '4', rx: '1' } },
+    { tag: 'rect', attrs: { x: '9.5', y: '10', width: '5', height: '4', rx: '1' } },
+    { tag: 'path', attrs: { d: 'M6.5 4h3M4 6v5q0 1 1 1h4.5' } },
+  ],
   layers: [
     { tag: 'path', attrs: { d: 'M8 2L2 5.2 8 8.4l6-3.2L8 2z' } },
     { tag: 'path', attrs: { d: 'M2 8.2L8 11.4l6-3.2' } },

@@ -3,6 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 import mimetypes
+import re
 
 dist = Path(__file__).resolve().parents[1] / "dist"
 (dist.parent / ".work").mkdir(exist_ok=True)
@@ -11,7 +12,7 @@ html = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <form><div data-chat-composer-surface><textarea placeholder="输入消息"></textarea><div class="footer" data-chat-composer-footer="true"><button data-attach>[attach]</button><div data-t3-monitor-slot></div><div class="right"><div data-chat-composer-footer-controls="true"><button data-model>Test model</button></div></div></div></div></form>
 <script type=module>
 import {attach,watchThreads} from '/monitor/src/host.js';
-import {acceptThread,acceptUsage,selectConversation,telemetryStore} from '/monitor/src/store/telemetryStore.js';
+import {acceptThread,acceptUsage,saveSettingsPatch,selectConversation,telemetryStore} from '/monitor/src/store/telemetryStore.js';
 import {usageRequest,combineUsage} from '/monitor/src/telemetry.js';
 import {MEASUREMENT_VERSION} from '/monitor/trajectory-metrics.mjs';
 window.hostEscapes=0;
@@ -27,6 +28,21 @@ window.switchThread=(id,usedTokens=12500) => acceptThread({
       turnTokenUsage:{usageStatus:'complete',inputTokens:10000,cachedInputTokens:8100,outputTokens:850,reasoningTokens:250}}]}}
 );
 switchThread('A');
+window.changeSettings=saveSettingsPatch;
+window.longFamily=()=>{
+  const unit=(id,n,offset)=>({
+    thread:{id},projection:{thread:{id},providerTurns:Array.from({length:n},(_,i)=>({
+      id:id+i,startedAt:now-(n-i+offset)*1000,status:'completed',
+      model:'gpt-6.3-astra',selectedModel:'gpt-6.3-astra',effort:'high',
+      turnTokenUsage:{usageStatus:'complete',inputTokens:10000,cachedInputTokens:9950,outputTokens:100}
+    }))}
+  });
+  acceptThread({...unit('long',100,0),directory:new Map(),environmentId:'test',children:Array.from({length:10},(_,i)=>{
+    const id='sub'+i;
+    return {...unit(id,i===9?100:2,i===9?150:i*3),cascadeId:id,agentId:id,agentKind:'subagent',
+      index:i+1,agentOrdinal:i+1};
+  })});
+};
 window.watchFamily=()=>{
   const callbacks=new Map();
   const turn=(id,usedTokens)=>({id,model:'auto/gpt-6.3-astra',status:'completed',startedAt:now-usedTokens,
@@ -60,7 +76,13 @@ window.watchFamily=()=>{
     telemetryStore.setState(s=>({refresh:s.refresh+1}));
   };
   window.restartChild=()=>{
-    child.status='running';child.activityRunStartedAt=realNow();
+    const restarted=realNow();
+    Date.now=()=>restarted+1000;
+    child.status='running';child.activityRunStartedAt=restarted;
+    state.list=[main,child];callbacks.get('list')();
+  };
+  window.childApproval=count=>{
+    child.pendingApprovalCount=count;
     state.list=[main,child];callbacks.get('list')();
   };
   window.renumber=rolled=>{
@@ -261,11 +283,55 @@ with sync_playwright() as p:
         headers=panel.locator('.steps-data-table:visible thead th[data-col]')
         expect(headers).to_have_count(6)
         assert headers.evaluate_all("els=>els.map(el=>el.dataset.col)") == ['time','model','tps','ttft','cache','cost']
+    table=panel.locator('.steps-data-table:visible')
+    badges=table.locator('button.agent-badge')
+    def check_agent_run(label):
+        expect(badges.first).to_have_text(label)
+        expect(badges.nth(1)).to_have_text(label)
+        expect(badges.first).to_have_css('font-weight','600')
+        expect(badges.nth(1)).to_have_css('font-weight','500')
+
+    def check_agent_column(label='代理'):
+        expect(table.locator('th[data-col="agent"]')).to_have_text(label)
+        assert table.evaluate("""table=>{
+          const center=el=>{const r=el.getBoundingClientRect();return r.left+r.width/2};
+          const headings=Array.from(table.tHead.rows[0].cells,c=>c.dataset.col);
+          if(headings.join()!=='agent,time,model,tps,ttft,cache,cost')return false;
+          const axis=center(table.querySelector('th[data-col=time] .step-th-label'));
+          for(const row of table.tBodies[0].rows){
+            if(row.classList.contains('step-vspacer')){
+              if(row.cells[0].colSpan!==headings.length)return false;
+              continue;
+            }
+            if(Array.from(row.cells,c=>c.dataset.col).join()!==headings.join())return false;
+            if(row.classList.contains('step-vsizer'))continue;
+            const badge=row.cells[0].querySelector('button.agent-badge');
+            if(!badge || badge.offsetWidth>row.cells[0].clientWidth)return false;
+            if(Math.abs(center(row.cells[1].querySelector('span'))-axis)>0.75)return false;
+          }
+          return true;
+        }""")
     check_fixed_metrics()
     assert '25%' in panel.inner_text() and '81%' in panel.inner_text()
     assert 'Test model' in panel.inner_text()
     summary=panel.locator('.session-summary-panel')
     summary_labels=summary.locator('.cell-label')
+    def check_summary_layout(columns):
+        assert summary.evaluate("""(panel, columns)=>{
+          const grid=panel.querySelector('.telemetry-matrix');
+          const style=getComputedStyle(grid);
+          const cells=[...grid.children];
+          const centered=el=>Math.abs(el.getBoundingClientRect().left+
+              el.getBoundingClientRect().width/2-el.parentNode.getBoundingClientRect().left-
+              el.parentNode.getBoundingClientRect().width/2)<1;
+          return cells.length===4 && new Set(cells.map(el=>el.offsetLeft)).size===columns &&
+            (style.backgroundImage.match(/linear-gradient/g)||[]).length===(columns===4?3:2) &&
+            cells.every(cell=>getComputedStyle(cell).boxShadow==='none' &&
+              getComputedStyle(cell).backgroundColor==='rgba(0, 0, 0, 0)' &&
+              [...cell.children].every(centered) &&
+              [...cell.querySelectorAll('.cell-num,.cell-value')].every(el=>el.scrollWidth<=el.clientWidth+1));
+        }""",columns)
+    check_summary_layout(4)
     expect(summary_labels).to_have_text(['速度','首字','缓存','费用'])
     page.evaluate('showSummary()')
     values=summary.locator('.cell-num')
@@ -275,13 +341,102 @@ with sync_playwright() as p:
     expect(values.nth(3)).to_have_text('$0.078')
     expect(panel.locator('.step-model-name:visible').first).to_have_text('6.3-astra high')
     shot('session-summary')
+    single_width=panel.bounding_box()['width']
+    page.evaluate("""async ()=>{
+      const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
+      const thread={id:'solo',title:'独立任务',status:'running',modelSelection:{model:'auto/gpt-6.3-astra'}};
+      acceptThread({thread,environmentId:'test',directory:new Map(),projection:{thread,providerTurns:[]}});
+    }""")
+    activity=panel.locator('.live-task-card:visible')
+    expect(activity.locator('.panel-title,.agent-badge,.live-activity-progress')).to_have_count(0)
+    expect(activity.locator('.live-task-title')).to_have_text('独立任务')
+    expect(activity.locator('.live-sub-toggle')).to_be_hidden()
+    expect(activity.locator('.live-activity-detail')).to_have_text('6.3-astra')
+    expect(activity.locator('.live-activity-phase')).to_have_text('运行中')
+    assert '步' not in activity.inner_text()
+    # The default panel shares one scrollport. Inspect actual glyph bounds at its lower edge.
+    for width in (1160,390):
+        page.set_viewport_size({"width":width,"height":860})
+        for count,extra in [(-1,False),(0,False),(1,False),(2,False),(1,True)]:
+            page.evaluate("""async ([count,extra])=>{
+              const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
+              const now=Date.now(), id='layout';
+              const modelSelection={model:'auto/gpt-6.3-astra',options:[{id:'reasoningEffort',value:'high'}]};
+              const thread={id,title:'明细列表与上下文窗口对齐',modelSelection,status:count<0?'idle':'running'};
+              const directory=new Map([[id,{cascadeId:id,title:thread.title}]]);
+              if(extra)directory.set('other',{cascadeId:'other',title:'hi',isRunning:true,modelSelection});
+              const children=Array.from({length:Math.max(0,count)},(_,i)=>{
+                const id='layout-child'+i;
+                return {cascadeId:id,agentId:id,index:i+1,isRunning:true,agentKind:'subagent',
+                  role:'核对窄屏下长标题的截断位置',thread:{id,modelSelection:i?modelSelection:{model:'gemini-helium-xhigh'}},
+                  projection:{thread:{id},providerTurns:[]}};
+              });
+              const providerTurns=Array.from({length:24},(_,i)=>({id:'layout'+i,status:'completed',
+                model:modelSelection.model,startedAt:now-(24-i)*5000,
+                turnTokenUsage:{usageStatus:'complete',inputTokens:1000,cachedInputTokens:900,outputTokens:200}}));
+              acceptThread({thread,directory,environmentId:'test',children,projection:{thread,providerTurns},
+                context:{usedTokens:78200,maxTokens:258400}});
+            }""",[count,extra])
+            edges()
+            if count>0:
+                expect(activity.first.locator('.live-sub-model:visible')).to_have_text('helium xhigh')
+                expect(activity.first.locator('.live-activity-detail')).to_have_text('6.3-astra high')
+            if extra:
+                expect(panel.locator('.live-activity-list.panel:visible')).to_have_count(1)
+                expect(activity.last.locator('.live-task-title')).to_have_text('hi')
+                expect(activity.last.locator('.live-sub-toggle')).to_be_hidden()
+            assert panel.evaluate("""panel=>{
+              const view=panel.querySelector('.overview-merged-stack');
+              const bottom=view.getBoundingClientRect().bottom;
+              const rows=view.querySelectorAll('.steps-data-table tbody tr:not(.step-vsizer,.step-vspacer)');
+              const range=document.createRange();
+              if(view.scrollTop || !rows.length || rows[0].getBoundingClientRect().top>=bottom) return false;
+              for(const row of rows){
+                const bounds=row.getBoundingClientRect();
+                if(bounds.top>=bottom || bounds.bottom<=bottom)continue;
+                const text=document.createTreeWalker(row,NodeFilter.SHOW_TEXT);
+                while(text.nextNode()){
+                  range.selectNodeContents(text.currentNode);
+                  for(const rect of range.getClientRects())
+                    if(rect.top<bottom-0.5 && rect.bottom>bottom+0.5)return false;
+                }
+              }
+              return true;
+            }"""), (width,count,extra)
+            assert abs(panel.bounding_box()['height']-620)<1
+    page.set_viewport_size({"width":1160,"height":860})
     page.evaluate('watchFamily()')
     shot('family')
+    expect(panel.locator('.session-follow-prefix')).to_have_text('本窗')
+    expect(activity.locator('.live-sub-toggle')).to_have_attribute('aria-expanded','true')
+    expect(activity.locator('.live-task-title')).to_have_text('测试主会话')
+    expect(activity.locator('.live-activity-progress,.live-sub-steps,.badge-main')).to_have_count(0)
+    expect(activity.locator('.live-sub-model')).to_be_hidden()
+    assert '步' not in activity.inner_text()
+    assert activity.evaluate("""el=>['.live-activity-elapsed','.live-sub-elapsed']
+        .map(s=>el.querySelector(s).getBoundingClientRect().right)
+        .every((x,i,xs)=>Math.abs(x-xs[0])<1)""")
+    assert panel.locator('.ctx-inspector-bar').bounding_box()['y']>panel.locator('.ctx-segment-meter:visible').bounding_box()['y']
+    check_agent_column()
+    assert panel.bounding_box()['width']==single_width
+    for selector in ['.panel-title .agent-badge','td .badge-main']:
+        expect(panel.locator(selector+':visible').first).to_have_css('background-color','rgba(0, 0, 0, 0)')
+    child_bg=panel.locator('.live-sub-left .agent-badge:visible').first.evaluate("el=>getComputedStyle(el).backgroundColor")
+    assert child_bg!='rgba(0, 0, 0, 0)'
+    expect(table.locator('.badge-sub-1').first).to_have_css('background-color',child_bg)
     expect(panel.locator('.live-sub-row:visible')).to_have_count(1)
-    expect(panel.locator('.live-sub-row:visible')).to_contain_text('2步')
+    expect(panel.locator('.live-sub-role:visible')).to_have_text('核对明细')
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['子1','子1','主'])
+    check_agent_run('子1')
     expect(panel.locator('[data-pill-key="B"]')).to_contain_text('30%')
     expect(panel.locator('[data-pill-key="main"]')).to_contain_text('70%')
+    panel.locator('[data-pill-key="B"]').click()
+    expect(panel.locator('[data-pill-key="B"]')).to_have_attribute('aria-pressed','true')
+    ctx_badge=panel.locator('.panel-title .agent-badge:visible')
+    expect(ctx_badge).to_contain_text('子代理 #1')
+    expect(ctx_badge).to_have_css('background-color','rgba(0, 0, 0, 0)')
+    panel.locator('[data-pill-key="main"]').click()
+    expect(ctx_badge).to_have_text('主代理')
     page.wait_for_function('aggSpeed()===50')
     page.evaluate('expireChild()')
     page.wait_for_function('aggSpeed()===null')
@@ -291,7 +446,7 @@ with sync_playwright() as p:
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['子1','子1','主'])
     family_edges=edges()
     page.evaluate('advanceChild()')
-    expect(panel.locator('.live-sub-row:visible')).to_contain_text('3步')
+    expect(activity.locator('.live-sub-elapsed')).to_be_visible()
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_count(4)
     page.evaluate('stopChild()')
     expect(panel.locator('.live-sub-row:visible')).to_have_count(0)
@@ -302,22 +457,45 @@ with sync_playwright() as p:
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_count(4)
     page.evaluate('restartChild()')
     page.wait_for_function("hasSubscription('B')")
-    expect(panel.locator('.live-sub-row:visible')).to_contain_text('3步')
+    expect(activity.locator('.live-sub-elapsed:visible')).to_have_text('1s')
+    page.evaluate('childApproval(1)')
+    expect(activity.locator('.live-sub-summary')).to_have_text('等待确认')
+    expect(activity.locator('.live-sub-row.is-awaiting')).to_be_visible()
+    page.evaluate('childApproval(0)')
+    expect(activity.locator('.live-sub-summary')).to_have_text('运行中')
+    expect(activity.locator('.live-sub-row.is-awaiting')).to_have_count(0)
     page.evaluate('stopChild()')
     page.wait_for_function("!hasSubscription('B')")
     expect(panel.locator('.live-sub-row:visible')).to_have_count(0)
     assert edges()==family_edges
+    expect(activity.locator('.live-sub-toggle')).to_have_attribute('aria-expanded','false')
     panel.locator('.live-sub-toggle:visible').click()
-    expect(panel.locator('.live-sub-elapsed:visible')).to_have_text('3步')
+    expect(activity.locator('.live-sub-elapsed')).to_be_hidden()
+    expect(activity.locator('.live-sub-summary')).to_have_text('已完成')
+    def reverse_collapse(toggle):
+        assert toggle.evaluate("""btn=>{
+          btn.click();
+          const collapsed=btn.getAttribute('aria-expanded')==='false';
+          btn.click();
+          return collapsed && btn.getAttribute('aria-expanded')==='true' && btn.classList.contains('is-expanded');
+        }""")
+    reverse_collapse(activity.locator('.live-sub-toggle'))
+    expect(activity.locator('.live-sub-row')).to_be_visible()
+    assert '步' not in activity.locator('.live-sub-row').get_attribute('title')
     panel.locator('.steps-inline-scope-select:visible .select-trigger').click()
     shot('family-options')
     expect(page.locator('.select-option-meta:visible')).to_have_text(['4步','1步','3步'])
     panel.locator('.steps-inline-scope-select:visible .select-trigger').click()
     panel.locator('.steps-data-table tbody .agent-badge:visible').first.click()
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_count(3)
+    check_agent_column()
+    table.locator('button.agent-badge').first.click()
+    expect(table.locator('button.agent-badge')).to_have_count(4)
     page.evaluate('openHistory()')
     page.wait_for_function('hasHistory()')
     page.evaluate("pick('C')")
+    expect(activity.locator('button.live-task-title')).to_be_visible()
+    expect(activity.locator('.panel-title')).to_be_hidden()
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['主','子1','子1'])
     assert not page.evaluate("hasSubscription('D')")
     page.evaluate("pick('D')")
@@ -326,7 +504,92 @@ with sync_playwright() as p:
     expect(panel.locator('.steps-data-table tbody .agent-badge:visible')).to_have_text(['子1','子1','子1','主'])
     page.wait_for_function("!hasSubscription('D')")
     assert page.evaluate('closeFamily()')==0
+    page.evaluate('longFamily()')
+    expect(table).to_have_class(re.compile(r'.*is-cols-locked.*'))
+    check_agent_column()
+    expect(table.locator('.step-vsizer [data-col=agent]')).to_have_text('子10')
+    expect(table.locator('.step-vsizer button')).to_have_count(0)
+    more=panel.locator('.ctx-agent-pill.is-more-toggle')
+    def check_collapsed():
+        expect(more).to_have_text(re.compile(r'^\+\d+$'))
+        expect(more).to_have_attribute('aria-expanded','false')
+        hidden=11-panel.locator('.ctx-agent-pill:not(.is-more-toggle):not([data-pill-key="auto"])').count()
+        expect(more).to_have_text(f'+{hidden}')
+        expect(more).to_have_accessible_name(f'展开其余 {hidden} 个代理的上下文窗口')
+    check_collapsed()
+    more.click()
+    expect(more).to_have_attribute('aria-expanded','true')
+    panel.locator('[data-pill-key="sub9"]').click()
+    expect(ctx_badge).to_contain_text('子代理 #10')
+    reverse_collapse(more)
+    expect(panel.locator('.ctx-agent-pill:not(.is-more-toggle)')).to_have_count(12)
+    more.click()
+    check_collapsed()
+    expect(panel.locator('[data-pill-key="sub9"]')).to_be_visible()
+    scope=panel.locator('.steps-inline-scope-select:visible .select-trigger')
+    scope.click()
+    options=page.locator('.select-option:visible')
+    options.nth(2).click()
+    options.nth(3).click()
+    scope.click()
+    expect(badges).to_have_text(['子1','子1','子2','子2'])
+    expect(panel.locator('.steps-inline-scope-select')).to_have_class(re.compile(r'\bis-filtered\b'))
+    check_agent_run('子1')
+    badges.first.click(modifiers=['Control'])
+    expect(badges).to_have_text(['子2','子2'])
+    check_agent_run('子2')
+    badges.first.press('Enter')
+    expect(table.locator('.step-vsizer [data-col=agent]')).to_have_text('子10')
+    scroll_to="(el,bottom)=>{const sc=el.closest('.custom-scroll-content');sc.scrollTop=bottom?sc.scrollHeight:0}"
+    table.evaluate(scroll_to,True)
+    # The virtual window starts partway through a long run of the same agent.
+    expect(badges.first).to_have_text('子10')
+    expect(badges.first).to_have_css('font-weight','500')
+    expect(table.locator('tr.is-agent-start')).to_have_count(0)
+    check_agent_column()
+    shot('family-bottom')
+    table.evaluate(scroll_to,False)
+    table.locator('th[data-col=time]').click()
+    expect(table.locator('th[data-col=time]')).to_have_attribute('aria-sort','descending')
+    check_agent_column()
+    table.locator('th[data-col=time]').click()
+    expect(table.locator('th[data-col=time]')).to_have_attribute('aria-sort','ascending')
+    check_agent_run('子10')
+    table.locator('th[data-col=time]').click()
+    expect(table.locator('th[data-col=time]')).to_have_attribute('aria-sort','none')
+    page.evaluate("changeSettings({language:'en-US'})")
+    check_agent_column('Agent')
+    page.evaluate("changeSettings({uiTheme:'default',fontScale:'lg'})")
+    expect(panel).to_have_attribute('data-ui-theme','default')
+    expect(table.locator('button.badge-main').first).not_to_have_css('background-color','rgba(0, 0, 0, 0)')
+    check_agent_column('Agent')
+    page.evaluate("changeSettings({uiTheme:'liquid_glass',fontScale:'md'})")
+    expect(panel).to_have_attribute('data-ui-theme','liquid-glass')
+    page.evaluate("""document.documentElement.dataset.theme='dark';
+      document.body.style.background='#191b20';document.querySelector('form').style.background='#27292c'""")
+    expect(panel).to_have_attribute('data-color-scheme','dark')
+    page.set_viewport_size({"width":390,"height":740})
+    table.evaluate("el=>el.scrollIntoView({block:'start'})")
+    shot('family-narrow')
+    check_summary_layout(2)
+    expect(panel.locator('.steps-view-mode-btn').first).to_have_accessible_name('List')
+    assert panel.locator('.steps-header-controls .panel-title').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+    check_agent_column('Agent')
+    assert 0<=edges()[0] and edges()[1]<=390
+    assert table.evaluate("""el=>{
+      const pane=el.parentElement;
+      pane.scrollLeft=pane.scrollWidth;
+      const cost=el.querySelector('th[data-col=cost]').getBoundingClientRect();
+      const box=pane.getBoundingClientRect();
+      pane.scrollLeft=0;
+      return cost.right<=box.right+1 && cost.left>=box.left;
+    }""")
+    page.evaluate("""delete document.documentElement.dataset.theme;
+      document.body.style.background='';document.querySelector('form').style.background=''""")
+    page.evaluate("changeSettings({language:'zh-CN'})")
+    page.set_viewport_size({"width":1160,"height":860})
     page.evaluate("switchThread('B');showSummary()")
+    check_fixed_metrics()
     expect(panel.locator('.steps-inline-scope-select:visible')).to_have_count(0)
     # The table may grow on both sides, but the running label and composer controls
     # must not drag the open panel along when their widths change.
@@ -340,6 +603,7 @@ with sync_playwright() as p:
     for count,subs in [(1,1),(1,0),(10,0),(0,0)]:
         page.evaluate('args=>showSummary(...args)',[count,subs])
         assert edges()==anchored
+        expect(panel.locator('button.live-task-title:visible')).to_have_count(count)
         if subs or count==10:
             assert capsule_center()>baseline
     for selector,width in [('[data-model]','510px'),('[data-attach]','105px')]:
@@ -495,6 +759,7 @@ with sync_playwright() as p:
     page.evaluate("switchThread('B',35000)")
     page.set_viewport_size({"width":390,"height":740})
     shot("narrow")
+    check_summary_layout(2)
     expect(summary_labels).to_have_text(['速度','首字','缓存','费用'])
     assert '70%' in panel.inner_text()
     box=panel.bounding_box()

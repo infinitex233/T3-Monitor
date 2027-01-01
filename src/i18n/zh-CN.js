@@ -38,6 +38,8 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'header.followCurrentWindow': '跟随当前窗口会话',
   'header.autoFollowBadge': '自动',
   'header.currentWindowNamed': '当前窗口 ({title})',
+  'header.windowShort': '本窗',
+  'header.latestShort': '最新',
   'header.latestNamed': '最新 ({title})',
   'header.lockedSession': '已锁定会话 ({id})',
   'header.lockedMeta': '已锁定',
@@ -170,9 +172,10 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
 
   // Context Window Widget
   'ctx.followActive': '跟随活跃 ({badge})',
+  'ctx.followShort': '跟随活跃',
   'ctx.followActiveTitle': '自动展示当前正在运行或最新活跃的代理上下文窗口',
   'ctx.expandMore': '+{count} 展开',
-  'ctx.expandMoreTitle': '展开全部 {count} 个子代理的上下文窗口胶囊',
+  'ctx.expandMoreTitle': '展开其余 {count} 个代理的上下文窗口',
   'ctx.collapse': '收起',
   'ctx.collapseTitle': '折叠多余子代理胶囊',
   'ctx.toggleLegendExpand': '展开构成明细',
@@ -200,6 +203,8 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
 
   // Live Activity Widget
   'live.currentSession': '当前会话',
+  'live.approval': '等待确认',
+  'live.childCount': '{total} 个子代理',
   'live.switchSessionTitle': '点击切换查看会话：{title}',
   'live.thinking': '推理中',
   'live.running': '运行中',
@@ -341,6 +346,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'export.closeToast': '关闭提示',
 
   // Step Table Columns (Headers & Option Labels)
+  'stepCol.agent.th': '代理',
   'stepCol.step.th': '步序',
   'stepCol.time.th': '时间',
   'stepCol.model.th': '模型',

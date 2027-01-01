@@ -38,6 +38,8 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'header.followCurrentWindow': 'Follow Current Window',
   'header.autoFollowBadge': 'Auto',
   'header.currentWindowNamed': 'Current ({title})',
+  'header.windowShort': 'Current',
+  'header.latestShort': 'Latest',
   'header.latestNamed': 'Latest ({title})',
   'header.lockedSession': 'Pinned Session ({id})',
   'header.lockedMeta': 'Pinned',
@@ -170,9 +172,10 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
 
   // Context Window Widget
   'ctx.followActive': 'Follow Active ({badge})',
+  'ctx.followShort': 'Follow active',
   'ctx.followActiveTitle': 'Automatically inspect the active or running agent context window',
   'ctx.expandMore': '+{count} More',
-  'ctx.expandMoreTitle': 'Expand all {count} subagent context pills',
+  'ctx.expandMoreTitle': 'Show {count} more agent context windows',
   'ctx.collapse': 'Less',
   'ctx.collapseTitle': 'Collapse extra subagent pills',
   'ctx.toggleLegendExpand': 'Show breakdown',
@@ -200,6 +203,8 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
 
   // Live Activity Widget
   'live.currentSession': 'Current Session',
+  'live.approval': 'Awaiting approval',
+  'live.childCount': 'Subagents ({total})',
   'live.switchSessionTitle': 'Switch monitor to session: {title}',
   'live.thinking': 'Thinking',
   'live.running': 'Running',
@@ -341,6 +346,7 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'export.closeToast': 'Dismiss notification',
 
   // Step Table Columns (Headers & Option Labels)
+  'stepCol.agent.th': 'Agent',
   'stepCol.step.th': 'Step',
   'stepCol.time.th': 'Time',
   'stepCol.model.th': 'Model',

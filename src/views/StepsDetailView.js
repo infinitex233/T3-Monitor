@@ -366,7 +366,6 @@ export const StepsDetailView = defineComponent({
       hideTurnTip,
       showAnomalyTip,
       hideAnomalyTip,
-      syncTableHeaderColumns,
       renderStepTable,
       refreshViewport: refreshStepTableViewport,
     } = stepTableWidget.refs;
@@ -444,6 +443,7 @@ export const StepsDetailView = defineComponent({
           type: 'button',
           className: 'steps-view-mode-btn',
           'data-mode': def.value,
+          'aria-label': t(def.i18nKey),
           role: 'tab',
           'aria-selected': def.value === currentViewMode ? 'true' : 'false',
           onclick: () => setStepsViewMode(def.value),
@@ -551,11 +551,11 @@ export const StepsDetailView = defineComponent({
         xlsx: { label: t('steps.exportXlsx'), title: t('steps.exportXlsxTip') },
         md: { label: t('steps.exportMd'), title: t('steps.exportMdTip') },
       });
-      syncTableHeaderColumns(DEFAULT_STEP_COLUMN_KEYS);
       patchText(stepsTitleTextEl, t('steps.detailTitle'));
       patchAttr(viewModeSwitchEl, 'aria-label', t('steps.modeSwitchAria'));
       for (const item of viewModeBtns) {
         patchText(item.labelEl, t(item.def.i18nKey));
+        patchAttr(item.btn, 'aria-label', t(item.def.i18nKey));
       }
       stepTrendChart.refs.refreshLabels();
     }
@@ -615,6 +615,7 @@ export const StepsDetailView = defineComponent({
               : filtered;
         }
         selectedAgentScopes = effectiveScopes;
+        patchClasses(inlineScopeSelect.el, { 'is-filtered': effectiveScopes[0] !== 'all' });
 
         const scopeOpts = [
           {
@@ -744,6 +745,7 @@ export const StepsDetailView = defineComponent({
         availableModelKeys
       );
       patchAttr(stepsModelSelect.el, 'hidden', !hasMultipleModels);
+      patchClasses(stepsModelSelect.el, { 'is-filtered': !selectedTableModels.includes('__all__') });
       patchAttr(headerFiltersEl, 'hidden', !hasSubagents && !hasMultipleModels);
       if (hasMultipleModels) {
         stepsModelSelect.setProps({

@@ -78,7 +78,6 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
 
 /* --- 2. Liquid Glass Cards, Specular Meniscus Rim & Silky Spring Sheen --- */
 [data-ui-theme="liquid-glass"] .panel,
-[data-ui-theme="liquid-glass"] .session-header,
 [data-ui-theme="liquid-glass"] .live-task-card,
 [data-ui-theme="liquid-glass"] .matrix-cell {
   position: relative;
@@ -239,19 +238,33 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   display: none;
 }
 
-/* --- 3. Top Session Header & Restrained Status Pill --- */
+/* --- 3. Session header on the shared glass surface --- */
 [data-ui-theme="liquid-glass"] .session-header {
-  border-radius: 15px;
-  padding: 5px 8px 5px 10px;
+  position: relative;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0 2px;
   z-index: 15;
 }
 
+[data-ui-theme="liquid-glass"] .session-follow-prefix {
+  color: var(--lg-ink-3);
+  font-size: var(--fs-md);
+  padding-right: 8px;
+  border-right: 1px solid var(--lg-divider);
+  white-space: nowrap;
+}
+
 [data-ui-theme="liquid-glass"] .session-header .select-trigger {
+  justify-content: flex-start;
+  gap: 8px;
   border-radius: 10px;
   color: var(--lg-ink-1);
 }
 
 [data-ui-theme="liquid-glass"] .session-header .select-label {
+  flex: 0 1 auto;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -261,27 +274,21 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   background: var(--lg-row-hover);
 }
 
-[data-ui-theme="liquid-glass"] .status-tag {
-  border-radius: var(--radius-pill);
-  padding: 3px 10px;
-  gap: 6px;
+[data-ui-theme="liquid-glass"] .session-header .status-tag {
+  border: none;
+  padding: 0 4px;
+  gap: 5px;
   font-weight: 500;
-  background: var(--lg-seg-bg);
+  white-space: nowrap;
+  background: transparent;
   color: var(--lg-ink-2);
 }
 
-[data-ui-theme="liquid-glass"] .status-tag.state-running {
-  background: var(--lg-accent-soft);
+[data-ui-theme="liquid-glass"] .status-tag:is(.state-running,.state-synced) .svg-icon {
   color: var(--lg-accent);
 }
 
-[data-ui-theme="liquid-glass"] .status-tag.state-synced {
-  background: var(--lg-accent-soft);
-  color: var(--lg-accent);
-}
-
-[data-ui-theme="liquid-glass"] .status-tag.state-warn {
-  background: var(--lg-amber-soft);
+[data-ui-theme="liquid-glass"] .session-header .status-tag.state-warn {
   color: var(--lg-amber);
 }
 
@@ -299,6 +306,12 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
     border-color 220ms var(--lg-spring),
     color 180ms var(--lg-spring),
     transform 240ms var(--lg-spring-bounce);
+}
+
+[data-ui-theme="liquid-glass"] .session-header .icon-btn:not(:hover) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 [data-ui-theme="liquid-glass"] .icon-btn:hover,
@@ -473,27 +486,54 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   transform: translateY(-2px);
 }
 
-[data-ui-theme="liquid-glass"] .session-summary-panel .telemetry-matrix .matrix-cell {
-  background: var(--lg-card-bg);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: 1px solid var(--lg-rim-outer);
-  border-radius: 16px;
-  box-shadow: inset 0 1px 0 var(--lg-tile-rim-top, var(--lg-rim-top)), 0 1px 4px rgba(0, 0, 0, 0.045);
-  padding: 10px 12px 11px;
-  gap: 6px;
-  align-items: stretch;
-  text-align: left;
-  overflow: hidden;
+[data-ui-theme="liquid-glass"] .overview-merged-stack,
+[data-ui-theme="liquid-glass"] .overview-modules-host {
+  gap: 8px;
+  padding-bottom: 0;
 }
 
+[data-ui-theme="liquid-glass"] .overview-merged-stack .panel {
+  padding: 10px 14px;
+  gap: 8px;
+  border-radius: 18px;
+}
+
+/* Four fixed metrics. Keep separators on the matrix so cells never look clickable. */
+[data-ui-theme="liquid-glass"] .session-summary-panel .telemetry-matrix.is-flat-summary {
+  --divider-ink: color-mix(in srgb, var(--lg-ink-1) 14%, transparent);
+  --separator: linear-gradient(var(--divider-ink), var(--divider-ink));
+  gap: 0;
+  background:
+    var(--separator) 25% center / 1px 74% no-repeat,
+    var(--separator) 50% center / 1px 74% no-repeat,
+    var(--separator) 75% center / 1px 74% no-repeat;
+}
+
+[data-ui-theme="liquid-glass"] .session-summary-panel .telemetry-matrix .matrix-cell,
 [data-ui-theme="liquid-glass"] .session-summary-panel .telemetry-matrix .matrix-cell:hover {
-  background: var(--lg-card-hover);
-  border: 1px solid var(--lg-rim-edge);
-  border-radius: 16px;
-  padding: 10px 12px 11px;
-  box-shadow: inset 0 1px 0 var(--lg-tile-rim-top, var(--lg-rim-top)), 0 3px 10px rgba(0, 0, 0, 0.07);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 1px 2px 2px;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
   transform: none;
+}
+
+@container agy-panel (max-width: 420px) {
+  [data-ui-theme="liquid-glass"] .session-summary-panel .telemetry-matrix.is-flat-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(calc(50px * var(--ui-font-scale, 1)), auto);
+    row-gap: 5px;
+    --fade: transparent, var(--divider-ink) 16%, var(--divider-ink) 84%, transparent;
+    background:
+      linear-gradient(to right, var(--fade)) center / calc(100% - 14px) 1px no-repeat,
+      linear-gradient(to bottom, var(--fade)) center / 1px calc(100% - 10px) no-repeat;
+  }
 }
 
 [data-ui-theme="liquid-glass"] .telemetry-matrix .matrix-cell::before {
@@ -634,23 +674,91 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   color: var(--lg-ink-1);
 }
 
-[data-ui-theme="liquid-glass"] .ctx-agent-pill {
+/* Agent identity stays neutral. Reserve metric and alert colors for values. */
+[data-ui-theme="liquid-glass"] .agent-badge {
+  color: var(--lg-ink-2);
+  font-weight: 500;
   border-radius: var(--radius-pill);
-  padding: 2px 9px;
   background: var(--lg-seg-bg);
+  box-shadow: inset 0 0 0 0.5px var(--lg-divider);
+}
+
+[data-ui-theme="liquid-glass"] .agent-badge.badge-main {
+  color: var(--lg-ink-3);
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-ui-theme="liquid-glass"] .is-agent-start .agent-badge,
+[data-ui-theme="liquid-glass"] .step-vsizer .agent-badge {
+  color: var(--lg-ink-1);
+  font-weight: 600;
+}
+
+[data-ui-theme="liquid-glass"] .panel-title .agent-badge {
+  padding: 0 0 0 7px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 1px 0 var(--lg-divider);
+  color: var(--lg-ink-2);
+  font-size: var(--fs-md);
+}
+
+[data-ui-theme="liquid-glass"] .agent-badge.is-clickable:is(:hover, :focus-visible) {
+  background: var(--lg-seg-pill);
+  box-shadow: var(--lg-shadow-pill);
+  color: var(--lg-ink-1);
+}
+
+[data-ui-theme="liquid-glass"] .context-panel .ctx-inspector-bar {
+  order: 1;
+}
+
+[data-ui-theme="liquid-glass"] .context-panel .ctx-legend-grid {
+  order: 2;
+}
+
+/* Hover text must not reserve space or push the agent name out of the header. */
+[data-ui-theme="liquid-glass"] .context-panel .panel-title {
+  position: relative;
+}
+
+[data-ui-theme="liquid-glass"] .context-panel .ctx-hover-readout {
+  position: absolute;
+  inset-inline-start: 0;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.2;
+  padding: 0;
+  background: transparent;
+}
+
+[data-ui-theme="liquid-glass"] .context-panel .panel-title:has(.ctx-hover-readout.is-visible) > :not(.ctx-hover-readout) {
+  visibility: hidden;
+}
+
+[data-ui-theme="liquid-glass"] .ctx-pill-group .ctx-agent-pill {
+  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+  border-color: transparent;
+  background: transparent;
   color: var(--lg-ink-2);
   font-weight: 500;
 }
 
-[data-ui-theme="liquid-glass"] .ctx-agent-pill:hover {
+[data-ui-theme="liquid-glass"] .ctx-agent-pill[data-pill-key="auto"]:not(.is-active):not(:hover) {
+  color: var(--lg-ink-3);
+}
+
+[data-ui-theme="liquid-glass"] .ctx-pill-group .ctx-agent-pill:hover {
   background: var(--lg-card-hover);
   color: var(--lg-ink-1);
 }
 
-[data-ui-theme="liquid-glass"] .ctx-agent-pill.is-active {
-  background: var(--lg-seg-pill);
+[data-ui-theme="liquid-glass"] .ctx-pill-group .ctx-agent-pill.is-active {
+  background: var(--lg-seg-bg);
   color: var(--lg-ink-1);
-  box-shadow: var(--lg-shadow-pill);
+  box-shadow: inset 0 0 0 1px var(--lg-divider);
   font-weight: 600;
 }
 
@@ -764,6 +872,12 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   color: var(--lg-ink-2);
 }
 
+[data-ui-theme="liquid-glass"] .live-sub-toggle.is-expanded {
+  background: var(--lg-seg-pill);
+  box-shadow: var(--lg-shadow-pill);
+  color: var(--lg-ink-1);
+}
+
 [data-ui-theme="liquid-glass"] .live-sub-toggle:hover {
   background: var(--lg-card-hover);
   color: var(--lg-ink-1);
@@ -775,7 +889,268 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   margin-top: 4px;
 }
 
+/* One glass surface for the running sessions. No separate heading for a lone session. */
+[data-ui-theme="liquid-glass"] .overview-merged-stack .live-activity-list.is-merged {
+  gap: 0;
+  padding-block: 11px;
+}
+
+[data-ui-theme="liquid-glass"] .is-merged .live-task-card.is-tabular {
+  container: activity / inline-size;
+  /* Match the normal detail row so expanding children preserves the last visible line. */
+  --activity-row: calc(34px * var(--ui-font-scale, 1));
+  gap: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.is-merged .live-task-card.is-tabular::before,
+.is-merged .live-task-card.is-tabular::after {
+  display: none;
+}
+
+[data-ui-theme="liquid-glass"] .is-merged .live-task-card.is-tabular + .live-task-card {
+  box-shadow: inset 0 1px var(--lg-divider);
+}
+
+[data-ui-theme="liquid-glass"] .is-tabular .live-sub-toggle {
+  background: transparent;
+  color: var(--lg-ink-2);
+  box-shadow: none;
+  border: none;
+  padding: 2px 3px;
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.is-tabular .live-sub-toggle.is-expanded .live-sub-toggle-label {
+  display: none;
+}
+
+[data-ui-theme="liquid-glass"] .is-tabular :is(.live-sub-toggle, .live-task-title):hover {
+  color: var(--lg-ink-1);
+  background: var(--lg-row-hover);
+}
+
+[data-ui-theme="liquid-glass"] :is(.live-sub-toggle, .ctx-agent-pill, .live-task-title):focus-visible {
+  outline: 2px solid var(--lg-accent);
+  outline-offset: 1px;
+}
+
+[data-ui-theme="liquid-glass"] .is-tabular .live-sub-scroll-host {
+  margin: 0 0 0 4px;
+  padding: 0 0 0 11px;
+  border: none;
+  background: linear-gradient(transparent, var(--lg-divider) 12% 88%, transparent) left / 1px 100% no-repeat;
+}
+
+.is-tabular .live-sub-list {
+  padding-right: 0;
+  gap: 0;
+  max-height: calc(7 * var(--activity-row));
+}
+
+.is-tabular :is(.live-task-main-row, .live-sub-row) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) 4em;
+  gap: 6px;
+  min-height: var(--activity-row);
+  padding: 0;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+
+.is-tabular .live-sub-row {
+  flex: none;
+}
+
+.is-tabular .live-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 9px;
+  min-width: 0;
+}
+
+.is-tabular .live-task-title-wrap {
+  flex: 0 1 auto;
+  gap: 3px;
+  max-width: 100%;
+}
+
+.is-tabular .live-sub-role {
+  flex-shrink: 1;
+  max-width: 100%;
+  color: var(--lg-ink-1);
+  font-size: inherit;
+  font-weight: 500;
+}
+
+.is-tabular :is(.live-activity-detail, .live-sub-model) {
+  flex: 0 1 auto;
+  max-width: 100%;
+  font-size: var(--fs-md);
+  color: var(--lg-ink-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.is-tabular .live-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+}
+
+.is-tabular :is(.live-activity-phase, .live-sub-summary, .live-activity-elapsed, .live-sub-elapsed) {
+  flex: 0 1 auto;
+  text-align: right;
+  font-size: inherit;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.is-tabular .live-sub-row:not(.is-done, .is-waiting-sub) .live-sub-summary {
+  color: var(--lg-ink-1);
+}
+
+.is-tabular .is-awaiting .live-status > :is(.live-activity-phase, .live-activity-dot, .live-sub-summary) {
+  color: var(--metric-warn);
+  font-weight: 600;
+}
+
+.is-tabular :is(.is-done, .is-waiting-sub, .is-waiting-children) .live-activity-dot svg {
+  display: none;
+}
+
+.is-tabular .is-done .live-activity-dot::before {
+  content: '';
+  width: 7px;
+  height: 4px;
+  border: solid var(--lg-ink-2);
+  border-width: 0 0 1.5px 1.5px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.is-tabular :is(.is-waiting-children, .is-waiting-sub) .live-activity-dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+}
+
+@container activity (max-width: 30em) {
+  .is-tabular :is(.live-task-main-row, .live-sub-row) {
+    gap: 4px;
+    grid-template-columns: minmax(0, 1fr) fit-content(38%) 3.8em;
+  }
+
+  .is-tabular .live-sub-toggle-label,
+  .is-tabular .wm-task-metrics {
+    display: none;
+  }
+
+  .is-tabular .live-info {
+    column-gap: 6px;
+    padding-block: 2px;
+  }
+}
+
 /* --- 8. Steps Detail Table (Pure, Crisp, Calm Apple Neutral Tabular List) --- */
+[data-ui-theme="liquid-glass"] .steps-header-controls .panel-title {
+  flex: none;
+}
+
+[data-ui-theme="liquid-glass"] .steps-header-right {
+  flex: 1 1 0;
+}
+
+@container agy-panel (max-width: 420px) {
+  [data-ui-theme="liquid-glass"] .overview-merged-stack .panel {
+    padding-inline: 10px;
+  }
+  [data-ui-theme="liquid-glass"] .overview-merged-stack .panel:not(.live-activity-list) {
+    padding-block: 8px;
+  }
+  [data-ui-theme="liquid-glass"] .overview-merged-stack .session-summary-panel {
+    gap: 6px;
+  }
+  [data-ui-theme="liquid-glass"] .context-panel .ctx-summary-meta {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+  [data-ui-theme="liquid-glass"] .context-panel .ctx-summary-ratio {
+    font-size: var(--fs-xs);
+  }
+  [data-ui-theme="liquid-glass"] .context-panel .panel-title:lang(en) {
+    display: grid;
+    grid-template-columns: 13px minmax(0, 1fr);
+    row-gap: 1px;
+  }
+  [data-ui-theme="liquid-glass"] .context-panel .panel-title:lang(en) > span:not(.agent-badge) {
+    white-space: normal;
+  }
+  [data-ui-theme="liquid-glass"] .context-panel .panel-title:lang(en) .agent-badge {
+    grid-column: 2;
+    padding: 0;
+    box-shadow: none;
+  }
+  [data-ui-theme="liquid-glass"] .steps-view-mode-btn span {
+    display: none;
+  }
+  [data-ui-theme="liquid-glass"] .steps-view-mode-btn {
+    padding-inline: 6px;
+  }
+  [data-ui-theme="liquid-glass"] .steps-header-right,
+  [data-ui-theme="liquid-glass"] .steps-header-filters {
+    gap: 2px;
+  }
+}
+
+/* Let longer translated filters use a second line before their labels collide. */
+@container agy-panel (max-width: 29em) {
+  [data-ui-theme="liquid-glass"] .steps-header-right:lang(en) {
+    display: contents;
+    --filters-order: 1;
+    --filters-basis: 100%;
+  }
+}
+
+@container agy-panel (max-width: 26em) {
+  [data-ui-theme="liquid-glass"] .session-follow-prefix {
+    display: none;
+  }
+  [data-ui-theme="liquid-glass"] .steps-header-right {
+    display: contents;
+    --filters-order: 1;
+    --filters-basis: 100%;
+  }
+}
+
+@container agy-panel (max-width: 29em) {
+  [data-ui-theme="liquid-glass"] .steps-view-mode-switch {
+    margin-left: auto;
+  }
+  [data-ui-theme="liquid-glass"] .steps-header-filters {
+    order: var(--filters-order, 0);
+    flex-basis: var(--filters-basis, auto);
+    justify-content: flex-start;
+  }
+}
+
 [data-ui-theme="liquid-glass"] .table-viewport {
   background: transparent;
 }
@@ -1135,6 +1510,14 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
 [data-ui-theme="liquid-glass"] .steps-inline-scope-select .select-trigger,
 [data-ui-theme="liquid-glass"] .steps-inline-model-select .select-trigger {
   border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--lg-ink-2);
+  padding-inline: 5px;
+  gap: 3px;
+  box-shadow: none;
+}
+
+[data-ui-theme="liquid-glass"] .steps-header-filters .is-filtered .select-trigger {
   background: var(--lg-seg-bg);
   color: var(--lg-ink-1);
   box-shadow: inset 0 0 0 0.5px var(--lg-divider);
@@ -1455,6 +1838,13 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   border: 1px solid var(--lg-rim-edge);
   box-shadow: var(--lg-shadow-popover);
   animation: anim-lg-spring-pop 180ms var(--lg-spring);
+}
+
+[data-ui-theme="liquid-glass"].wm-multi-panel :is(.wm-session-tag.is-here, .wm-pin-badge) {
+  color: var(--lg-ink-2);
+  background: var(--lg-seg-bg);
+  border-radius: var(--radius-pill);
+  font-weight: 500;
 }
 
 [data-ui-theme="liquid-glass"].wm-multi-panel .live-task-card,

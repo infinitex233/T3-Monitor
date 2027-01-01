@@ -28,9 +28,8 @@ function add(target, row) {
   target.cacheHitPct = pct(target.cacheReadTokens, target.cacheReadTokens + target.inputTokens);
   return target;
 }
-function activity(thread, projection, start) {
+function activity(thread, projection, start, waitingApproval = !!(thread?.pendingRuntimeRequest || thread?.pendingApprovalCount)) {
   const item = projection?.turnItems?.findLast(i=>['running','in_progress','pending'].includes(i.status));
-  const waitingApproval = !!(thread?.pendingRuntimeRequest || thread?.pendingApprovalCount);
   const key = {command_execution:'run_command',dynamic_tool:'tool_call',file_change:'edit_file',
     web_search:'search_web',reasoning:'thinking',assistant_message:'responding',subagent:'waiting_subagent',
     file_search:'find_file',context_compaction:'compacting'}[item?.type];
@@ -266,6 +265,7 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
     agentId:agent?.agentId || 'main',index:agent?.index || 0,agentKind:agent?'subagent':'main',
     isMain:!agent,isRunning,isMainRunning:!agent && isRunning,loading:!!cascadeId && !p,
     model:last?.modelLabel || thread?.modelSelection?.model,
+    modelSelection:thread?.modelSelection ?? host?.thread?.modelSelection ?? directory?.get(cascadeId)?.modelSelection,
     activeBaseModelShort:last?.modelSummary.modelShort,
     activeBaseModelLabel:last?.modelSummary.modelLabel,
     activeModelUpstream:last?.modelUpstream,
@@ -281,7 +281,9 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
     sessionCacheHitPct:incomplete || steps.some(s=>s.cacheHitPct==null && s.inputTokens>0) ? null : total.cacheHitPct,
     latestPromptTokens:ctx?.inputTokens ?? (last?.granularity==='request'?last.inputTokens+last.cacheReadTokens:null),
     context:window,contextUsedPct:used==null?null:pct(used,max),
-    mainActivity:isRunning ? activity(thread,p,time(turns.at(-1)?.startedAt) || agent?.startedAtMs) : null,
+    mainActivity:isRunning ? activity(thread,p,
+      Math.max(time(turns.at(-1)?.startedAt),agent?.startedAtMs || 0),
+      agent?.liveActivity?.waitingApproval) : null,
   };
 }
 
@@ -301,6 +303,7 @@ function childConversation(child, now, samples) {
   for (const sample of saved.rows) samples.push(sample);
   const {unit}=saved;
   return {...unit,...meta,title:thread?.title || unit.title,liveActivity:unit.mainActivity,
+    modelSelection:meta.modelSelection ?? unit.modelSelection,
     stepCount:unit.incomplete ? unit.stepCount : unit.stepCount ?? child.stepCount};
 }
 
@@ -491,13 +494,24 @@ export function subagentRows(projection,directory,parent=projection?.thread?.id)
     const newerRun=entry?.isMainRunning && (!task.status ||
       (activeSince ? activeSince>=(time(task.completedAt) || time(task.updatedAt) || started) :
         !task.completedAt || entry.updatedAtMs>time(task.completedAt)));
+    // A pending delegation and its running directory entry can describe the same run.
+    const currentTask=taskRunning || !newerRun;
+    const entryTime=Math.max(entry?.updatedAtMs || 0,activeSince || 0);
+    const staleEntry=taskRunning && entryTime>0 && entryTime<started;
+    const selection=staleEntry ? undefined : entry?.modelSelection;
+    const taskModel=currentTask && task.model;
+    const modelSelection=taskModel && taskModel!==selection?.model ? {model:taskModel} : selection;
+    const isRunning=!!(taskRunning || newerRun);
     const excludedTasks=excluded.get(id);
     result.push({cascadeId:id,agentId:id,index,agentOrdinal:index,agentKind:'subagent',
       childThreadId:task.childThreadId,startedAtMs:(newerRun && activeSince) || started || entry?.startedAtMs,
-      role:task.title || entry?.title || task.executedModel || task.model || task.driver,
+      role:task.title || entry?.title || (currentTask ? task.executedModel || task.model || task.driver : undefined),
+      executedModel:currentTask ? task.executedModel : undefined,
+      modelSelection,
+      liveActivity:isRunning && !staleEntry ? entry?.mainActivity : undefined,
       excludedTasks,initialTaskRolledBack:excludedTasks?.has(first.get(id)?.id),
       stepCount:entry?.stepCount,
-      isRunning:!!(taskRunning || newerRun)});
+      isRunning});
   }
   return result;
 }

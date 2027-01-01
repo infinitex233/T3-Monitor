@@ -144,8 +144,7 @@ export function watchThreads(ref) {
           if (!key) continue;
           nextIds.add(key);
           child.requests=native.records(key);
-          const row=directory.get(key);
-          child.thread={id:key,title:child.role,modelSelection:row?.modelSelection};
+          child.thread={id:key,title:child.role,modelSelection:child.modelSelection};
           let sub=childAtoms.get(key);
           const local=child.requests?.$turns;
           if (!sub && !child.isRunning && (!native.checked(key) || childSnapshotReady(null,local,child))) continue;

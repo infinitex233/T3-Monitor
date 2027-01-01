@@ -1,12 +1,13 @@
 /**
  * @fileoverview Decoupled Step Table Column Registry (`stepColumnRegistry.js`).
- * Defines all 12 customizable columns for `StepsDetailView` ("按步查看"),
- * preserving 100% of the 7 out-of-the-box default columns, clickable agent filter badges,
- * speed reason sub-lines, token combo tooltips, and high-cost highlights.
+ * Includes the conditional agent column alongside the normal request metrics.
  */
 
 import { h, patchAttr, patchText } from '../core/domPatch.js';
 import {
+  formatAgentBadgeText,
+  formatAgentLabel,
+  getAgentBadgeClass,
   formatCachePct,
   formatMetric,
   formatSpeedMetric,
@@ -223,7 +224,60 @@ export function isCompactionStepItem(st) {
   return /·(?:压缩|compact)(?=\s|$)|\[自动压缩\]/iu.test(raw);
 }
 
+export function stepAgent(st) {
+  return {
+    agentKind: st.agentKind || (!st.isSubagent ? 'main' : st.isSideQuestion ? 'side_question' : 'subagent'),
+    agentOrdinal: st.agentOrdinal || (st.isSideQuestion ? st.sideIndex : st.agentIndex) || 0,
+    isMain: !st.isSubagent,
+    isSideQuestion: Boolean(st.isSideQuestion),
+    sideIndex: st.sideIndex,
+    index: st.agentIndex,
+    badgeText: st.agentBadge,
+    customRole: st.agentCustomRole,
+    role: st.agentRole,
+    shortLabel: st.agentLabel,
+  };
+}
+
 export const STEP_COLUMN_REGISTRY = Object.freeze({
+  agent: {
+    key: 'agent',
+    thLabel: () => t('stepCol.agent.th'),
+    sigPart: (st, ctx) => [
+      ctx.scopeSigKey, st.agentId, st.agentKind, st.agentOrdinal, st.agentIndex, st.agentBadge,
+      st.isSubagent, st.isSideQuestion, st.sideIndex, st.agentLabel, st.agentRole, st.agentCustomRole,
+    ].join(':'),
+    createCell: (ctx) => {
+      // Sizing probes and read-only previews never receive a focusable control.
+      const badge = ctx?.onSelectAgentScopes ? h('button', { type: 'button' }) : h('span');
+      return { td: h('td', {}, [badge]), refs: { badge } };
+    },
+    updateCell: ({ badge }, st, ctx) => {
+      const agent = stepAgent(st);
+      const cls = getAgentBadgeClass(agent.index || 0, agent.isMain);
+      const select = ctx.onSelectAgentScopes;
+      patchAttr(badge, 'class', `agent-badge ${cls}${select ? ' is-clickable' : ''}`);
+      patchText(badge, formatAgentBadgeText(agent));
+      if (!select) return;
+
+      const scopes = ctx.effectiveScopes;
+      const target = st.agentId || 'main';
+      const only = scopes.length === 1 && scopes[0] === target;
+      patchAttr(badge, 'title', only
+        ? t('steps.badgeBackAll')
+        : t('steps.badgeFilterAgent', { agent: formatAgentLabel(agent) }));
+      badge.onclick = (event) => {
+        event.stopPropagation();
+        if ((event.ctrlKey || event.metaKey || event.shiftKey) && scopes[0] !== 'all') {
+          const next = scopes.includes(target) ? scopes.filter(id => id !== target) : [...scopes, target];
+          select(next.length ? next : ['all']);
+        } else {
+          select(only ? ['all'] : [target]);
+        }
+      };
+    },
+  },
+
   step: {
     key: 'step',
     thLabel: () => t('stepCol.step.th'),

@@ -5,6 +5,7 @@ import { childSnapshotReady, conversation, subagentRows, threadDirectory } from 
 import { acceptThread, resolveScopedConversation, telemetryStore } from '../src/store/telemetryStore.js';
 import { nativeHistory } from '../src/native.js';
 import { buildCapsuleSlotContext } from '../src/components/widgets/CapsuleBarWidget.js';
+import { activityModelName } from '../src/components/widgets/LiveActivityWidget.js';
 
 const task={id:'task',childThreadId:'child',threadId:'root',startedAt:100,status:'running'};
 const shell={id:'child',lineage:{relationshipToParent:'subagent',parentThreadId:'root'}};
@@ -15,6 +16,23 @@ function row(at,rate,ttft,cache=0) {
     cacheReadTokens:cache,outputTokens:rate*5,totalDurationSec:5+ttft,totalTokPerSec:rate,
     measurementVersion:MEASUREMENT_VERSION,nativeTtftSec:ttft,speedSampleEligible:true,isComplete:true};
 }
+
+test('activity uses compact names and recorded effort without inferring an unknown child model',()=>{
+  const selection={model:'auto/gpt-6.3-astra',options:[{id:'reasoningEffort',value:'high'}]};
+  const parent={isRunning:true,modelSelection:selection};
+  assert.equal(activityModelName(parent),'6.3-astra high');
+  const child=subagentRows(detail('root',[{...task,executedModel:'gemini-helium-xhigh'}]))[0];
+  assert.equal(activityModelName(child),'helium xhigh');
+  assert.equal(activityModelName(subagentRows(detail('root',[task]))[0]),'');
+  const step={status:'running',modelShort:'6.3-astra xhigh',createdAtMs:200};
+  assert.equal(activityModelName({...parent,recentSteps:[step]}),'6.3-astra xhigh');
+  assert.equal(activityModelName({...parent,startedAtMs:300,recentSteps:[step]}),'6.3-astra high');
+  const directory=threadDirectory([{id:'root'},{...shell,status:'running',modelSelection:selection}]);
+  assert.equal(activityModelName(directory.get('root').subagents[0]),'6.3-astra high');
+  const active=threadDirectory([{id:'root'},{...shell,status:'running',activityRunStartedAt:101}]);
+  const pending=detail('root',[{...task,status:'pending',model:'gemini-helium-xhigh'}]);
+  assert.equal(activityModelName(subagentRows(pending,active)[0]),'helium xhigh');
+});
 
 test('AGY scopes combine each child once, preserve step keys and keep independent contexts',()=>{
   const projection=detail('root',[{...task,id:'prior',startedAt:10,status:'completed'},task]);
@@ -140,6 +158,43 @@ test('a restarted child outranks an older task, but stale directory activity doe
   assert.equal(tel.runningConversations.length,1);
   assert.equal(tel.activeConversation.runningSubagentCount,1);
   assert.equal(tel.activeConversation.subagents[0].startedAtMs,300);
+});
+
+test('restarting a child without a model never shows the previous run as its model or role',()=>{
+  const projection=detail('root',[{...task,executedModel:'gpt-6.3-astra',completedAt:200,status:'completed'}]);
+  const directory=threadDirectory([{id:'root'},{...shell,status:'running',activityRunStartedAt:300}]);
+  const children=subagentRows(projection,directory);
+  children[0].requests={$turns:[bill('previous',110)]};
+  const child=conversation({threadId:'root',projection,directory,children}).subagents[0];
+  assert.equal(child.recentSteps.length,1);
+  assert.equal(child.liveActivity.startedAtMs,300);
+  assert.equal(child.liveActivity.signature,'running:300');
+  assert.equal(child.role,undefined);
+  assert.equal(activityModelName(child),'');
+  assert.equal(activityModelName({...child,modelSelection:{model:'gemini-helium-xhigh'}}),'helium xhigh');
+});
+
+test('a new delegation takes precedence over stale directory selection and approvals',()=>{
+  const projection=detail('root',[{...task,startedAt:300,model:'gemini-helium-xhigh'}]);
+  const directory=threadDirectory([{id:'root'},{...shell,updatedAt:200,status:'running',
+    activityRunStartedAt:100,pendingApprovalCount:1,modelSelection:{model:'auto/gpt-6.3-astra'}}]);
+  const child=conversation({threadId:'root',projection,directory}).subagents[0];
+  assert.equal(activityModelName(child),'helium xhigh');
+  assert.equal(child.liveActivity.waitingApproval,false);
+  assert.equal(child.liveActivity.startedAtMs,300);
+});
+
+test('child approval follows directory changes in both summary and detailed activity',()=>{
+  const projection=detail('root',[task]);
+  for (const pendingApprovalCount of [0,1,0]) {
+    const directory=threadDirectory([{id:'root'},{...shell,status:'running',activityRunStartedAt:100,
+      pendingApprovalCount,updatedAt:200}]);
+    const summary=directory.get('root').subagents[0];
+    const child=conversation({threadId:'root',projection,directory}).subagents[0];
+    assert.equal(summary.liveActivity.waitingApproval,!!pendingApprovalCount);
+    assert.equal(child.liveActivity.waitingApproval,!!pendingApprovalCount);
+    assert.equal(child.liveActivity.signature,'running:100');
+  }
 });
 
 test('explicit directory exclusions override a stale parent task and rollback clears the menu',()=>{

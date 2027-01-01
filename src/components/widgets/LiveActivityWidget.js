@@ -6,7 +6,7 @@
  */
 
 import { defineComponent } from '../../core/component.js';
-import { isModernUiActiveForElement } from '../../core/appearance.js';
+import { isModernUiActiveForElement, usesLiquidGlass } from '../../core/appearance.js';
 import {
   h,
   patchAttr,
@@ -20,6 +20,7 @@ import {
   formatLiveActivityDetail,
   formatLiveActivityLabel,
   getAgentBadgeClass,
+  resolveModelDisplayInfo,
 } from '../../core/formatters.js';
 import { createSvgIcon } from '../../icons/SvgIcon.js';
 import { getEffectiveLocale, t } from '../../i18n/index.js';
@@ -31,6 +32,35 @@ import {
 } from '../../store/telemetryStore.js';
 import { uiStore } from '../../store/uiStore.js';
 import { CustomScrollbar } from '../ui/CustomScrollbar.js';
+import { modelParts, runEffort } from '../../../shared/model-identity.mjs';
+
+// Prefer measured effort for the current turn, avoiding stale rows on a reused thread.
+export function activityModelName(unit) {
+  const step = unit.recentSteps?.[0];
+  const selection = unit.modelSelection;
+  const chosen = unit.executedModel || selection?.model;
+  const started = unit.activityRunStartedAtMs || unit.startedAtMs;
+  // Both the latest step and unit.model can still describe the preceding run.
+  const stale = unit.isRunning && started && step && (step.createdAtMs || 0) < started;
+  if (!stale && step?.modelShort && step.modelShort !== '—' &&
+      (step.status === 'running' || !unit.isRunning || !chosen)) {
+    return resolveModelDisplayInfo(step, { modelDisplayMode: 'short' }).baseText;
+  }
+  const raw = chosen || (!stale && unit.model);
+  if (!raw || raw === '—') return '';
+  const parts = modelParts(raw);
+  const matches = selection && parts.name === modelParts(selection.model).name;
+  const effort = parts.effort || (matches && runEffort(selection));
+  const short = parts.short || parts.name;
+  return resolveModelDisplayInfo({
+    modelShort: effort ? short + ' ' + effort : short, modelUpstream: raw,
+  }, { modelDisplayMode: 'short' }).baseText;
+}
+
+// The action signature alone does not change on approval requests or model changes.
+function activitySignature(activity) {
+  return [activity?.signature, activity?.startedAtMs, activity?.waitingApproval, activity?.detail].join(':');
+}
 
 export function buildFallbackRunningConversations(
   data,
@@ -50,9 +80,14 @@ export function buildFallbackRunningConversations(
       title: activeConv.title || t('live.currentSession'),
       ...(activeConv.swarmTitle ? { swarmTitle: activeConv.swarmTitle } : {}),
       isCurrentSelected: true,
-      isMainRunning: Boolean(activeConv.isRunning),
+      isMainRunning: activeConv.isMainRunning ?? Boolean(activeConv.isRunning),
       isRunning: true,
-      mainActivity: activeConv.liveActivity || aggregated?.liveActivity || null,
+      mainActivity: activeConv.mainActivity || activeConv.liveActivity || aggregated?.liveActivity || null,
+      stepCount: activeConv.stepCount,
+      model: activeConv.model,
+      modelSelection: activeConv.modelSelection,
+      activityRunStartedAtMs: activeConv.activityRunStartedAtMs,
+      recentSteps: activeConv.recentSteps,
       subagentCount: childAgents.length,
       swarmCount: swarmChildren.length,
       runningSubagentCount: childAgents.filter((a) => a.isRunning).length,
@@ -79,6 +114,11 @@ export function buildFallbackRunningConversations(
             s.role ||
             `${isSwarmW ? t('fmt.swarmAgent') : t('fmt.subAgent')} #${s.agentOrdinal || idx + 1}`,
           isRunning: Boolean(s.isRunning),
+          model: s.model,
+          modelSelection: s.modelSelection,
+          executedModel: s.executedModel,
+          startedAtMs: s.startedAtMs,
+          recentSteps: s.recentSteps,
           stepCount: s.stepCount,
           lastModifiedMs: s.lastModifiedMs || 0,
           liveActivity: s.liveActivity || {
@@ -211,6 +251,12 @@ export const LiveActivityWidget = defineComponent({
       }
     }
 
+    function syncSubToggle(btn, expanded) {
+      patchClasses(btn, { 'is-expanded': expanded });
+      patchAttr(btn, 'aria-expanded', String(expanded));
+      patchAttr(btn, 'title', expanded ? t('live.subCollapseTitle') : t('live.subExpandTitle'));
+    }
+
     function clearSubExpandAnim(refs) {
       if (!refs) return;
       if (refs.subAnimTimer) {
@@ -231,11 +277,16 @@ export const LiveActivityWidget = defineComponent({
       }
     }
 
-    function createLiveTaskCard() {
+    function createActivityDot() {
       const dotIcon = createSvgIcon('dot', { size: 11 });
       patchClasses(dotIcon, { 'is-pulsing': true });
-      const dotWrap = h('span', { className: 'live-activity-dot' }, [dotIcon]);
-      const titleEl = h('strong', {
+      return h('span', { className: 'live-activity-dot' }, [dotIcon]);
+    }
+
+    function createLiveTaskCard(glass) {
+      const dotWrap = createActivityDot();
+      const titleEl = h(interactive && !preview ? 'button' : 'strong', {
+        ...(interactive && !preview ? { type: 'button' } : {}),
         className: 'live-task-title',
         text: t('live.currentSession'),
       });
@@ -275,20 +326,15 @@ export const LiveActivityWidget = defineComponent({
         text: '0s',
       });
 
-      const headerEl = h('div', { className: 'live-task-header' }, [
+      const headerEl = glass ? null : h('div', { className: 'live-task-header' }, [
         h('div', { className: 'live-task-title-wrap' }, [
-          dotWrap,
-          titleEl,
-          ...(hereTagEl ? [hereTagEl] : []),
+          dotWrap, titleEl, ...(hereTagEl ? [hereTagEl] : []),
         ]),
         h('div', { className: 'live-task-header-right' }, [
-          ...(metricsEl ? [metricsEl] : []),
-          subToggleBtn,
-          elapsedEl,
+          ...(metricsEl ? [metricsEl] : []), subToggleBtn, elapsedEl,
         ]),
       ]);
-
-      const mainBadge = h('span', {
+      const mainBadge = glass ? null : h('span', {
         className: 'agent-badge badge-main',
         hidden: true,
         text: t('fmt.mainBadge'),
@@ -297,25 +343,31 @@ export const LiveActivityWidget = defineComponent({
         className: 'live-activity-phase',
         text: t('live.thinking'),
       });
-      const mainProgress = h('span', {
+      const mainProgress = glass ? null : h('span', {
         className: 'live-activity-progress text-mono',
         hidden: true,
         text: '',
       });
-      const mainSep = h('span', { className: 'live-activity-sep', hidden: true, text: '·' });
+      const mainSep = glass ? null : h('span', { className: 'live-activity-sep', hidden: true, text: '·' });
       const mainDetail = h('span', {
         className: 'live-activity-detail',
         hidden: true,
         text: '',
       });
 
-      const mainRowEl = h('div', { className: 'live-task-main-row' }, [
-        mainBadge,
-        mainPhase,
-        mainProgress,
-        mainSep,
-        mainDetail,
-      ]);
+      const mainRowEl = h('div', { className: 'live-task-main-row' }, glass
+        ? [
+            h('div', { className: 'live-info' }, [
+              h('div', { className: 'live-task-title-wrap' }, [
+                titleEl, subToggleBtn, ...(hereTagEl ? [hereTagEl] : []),
+              ]),
+              mainDetail,
+              ...(metricsEl ? [metricsEl] : []),
+            ]),
+            h('span', { className: 'live-status' }, [dotWrap, mainPhase]),
+            elapsedEl,
+          ]
+        : [mainBadge, mainPhase, mainProgress, mainSep, mainDetail]);
 
       const subListEl = h('div', { className: 'live-sub-list', hidden: true });
       const subScroll = CustomScrollbar({
@@ -323,8 +375,8 @@ export const LiveActivityWidget = defineComponent({
         className: 'live-sub-scroll-host',
       });
       patchAttr(subScroll.el, 'hidden', true);
-      const cardEl = h('div', { className: 'live-task-card' }, [
-        headerEl,
+      const cardEl = h('div', { className: glass ? 'live-task-card is-tabular' : 'live-task-card' }, [
+        ...(headerEl ? [headerEl] : []),
         mainRowEl,
         subScroll.el,
       ]);
@@ -333,7 +385,7 @@ export const LiveActivityWidget = defineComponent({
         el: cardEl,
         refs: {
           cardEl,
-          dotIcon,
+          mainRowEl,
           titleEl,
           hereTagEl,
           metricsEl,
@@ -354,7 +406,7 @@ export const LiveActivityWidget = defineComponent({
       };
     }
 
-    function createLiveSubRow() {
+    function createLiveSubRow(glass) {
       const subBadge = h('span', {
         className: 'agent-badge badge-sub-1',
         text: t('fmt.subBadge', { index: 1 }),
@@ -362,9 +414,12 @@ export const LiveActivityWidget = defineComponent({
       const subRole = h('span', { className: 'live-sub-role', text: t('fmt.subAgent') });
       const subSummary = h('span', { className: 'live-sub-summary', text: '' });
       const subElapsed = h('span', { className: 'live-sub-elapsed text-mono', text: '0s' });
-
+      const subModel = glass ? h('span', { className: 'live-sub-model' }) : null;
       const rowEl = h('div', { className: 'live-sub-row' }, [
-        h('div', { className: 'live-sub-left' }, [subBadge, subRole, subSummary]),
+        h('div', { className: 'live-sub-left' }, glass
+          ? [subBadge, h('div', { className: 'live-info' }, [subRole, subModel])]
+          : [subBadge, subRole, subSummary]),
+        ...(glass ? [h('span', { className: 'live-status' }, [createActivityDot(), subSummary])] : []),
         subElapsed,
       ]);
 
@@ -376,6 +431,7 @@ export const LiveActivityWidget = defineComponent({
           subRole,
           subSummary,
           subElapsed,
+          subModel,
         },
       };
     }
@@ -420,6 +476,17 @@ export const LiveActivityWidget = defineComponent({
       }
 
       const locale = getEffectiveLocale();
+      const glass = interactive && !preview && usesLiquidGlass(
+        data?.settings ?? telemetryStore.getState().telemetry?.settings
+      );
+      patchClasses(liveActivityBar, { panel: glass && !showSessionExtras, 'is-merged': glass });
+      const models = new Map();
+      if (glass) {
+        for (const item of rawRunningList) {
+          models.set(item, activityModelName(item));
+          for (const sub of item.subagents || []) models.set(sub, activityModelName(sub));
+        }
+      }
       const hostRouteLower = showSessionExtras
         ? String(hostRouteConversationId || extractHostRouteCascadeId() || '').toLowerCase()
         : '';
@@ -439,7 +506,7 @@ export const LiveActivityWidget = defineComponent({
       }
 
       patchKeyedList(liveActivityBar, rawRunningList, {
-        keyFn: (item) => item.cascadeId,
+        keyFn: (item) => `${glass}:${item.cascadeId}`,
         sigFn: (item) => {
           const isExp = resolveIsExpanded(item);
           const isHere =
@@ -452,12 +519,17 @@ export const LiveActivityWidget = defineComponent({
           const subSig = (item.subagents || [])
             .map(
               (s) =>
-                `${s.cascadeId}:${s.index}:${s.role}:${s.isRunning}:${s.swarmState || ''}:${s.stepCount}:${s.liveActivity?.signature || ''}:${s.liveActivity?.startedAtMs || 0}`
+                `${s.cascadeId}:${s.index}:${s.role}:${s.isRunning}:${s.swarmState || ''}:${glass ? models.get(s) : s.stepCount}:${activitySignature(s.liveActivity)}`
             )
             .join('|');
-          return `${locale}:${item.cascadeId}:${item.title}:${isHere}:${item.isMainRunning}:${item.stepCount}:${item.subagentCount}:${item.swarmCount || 0}:${item.runningSubagentCount}:${isExp}:${item.latestTokPerSec ?? ''}:${item.lastKnownTokPerSec ?? ''}:${item.contextUsedPct ?? ''}:${item.mainActivity?.signature || ''}:${item.mainActivity?.startedAtMs || 0}:${subSig}`;
+          return [
+            locale, models.get(item), item.cascadeId, item.title, isHere, item.isMainRunning,
+            glass ? null : item.stepCount, item.subagentCount, item.swarmCount, item.runningSubagentCount,
+            isExp, item.latestTokPerSec, item.lastKnownTokPerSec, item.contextUsedPct,
+            item.modelSelection?.model || item.model, activitySignature(item.mainActivity), subSig,
+          ].join(':');
         },
-        createRow: createLiveTaskCard,
+        createRow: () => createLiveTaskCard(glass),
         updateRow: (refs, item) => {
           const act = item.mainActivity || (item.isMainRunning===false && item.runningSubagentCount>0 ? {
             phase:'waiting_subagent',actionKey:'waiting_subagent',signature:'waiting_subagent',
@@ -478,7 +550,6 @@ export const LiveActivityWidget = defineComponent({
             'is-waiting': isWaiting,
             'is-compacting': isCompacting,
           });
-          patchClasses(refs.dotIcon, { 'is-pulsing': true });
 
           const convTitle = item.title || item.cascadeId?.slice(0, 8) || t('live.currentSession');
           patchText(refs.titleEl, convTitle);
@@ -541,8 +612,10 @@ export const LiveActivityWidget = defineComponent({
           const isPureSwarm = subCount > 0 && swarmCount === subCount;
           const runSubCount = Number(item.runningSubagentCount || 0);
           const isExpanded = resolveIsExpanded(item);
-          patchText(refs.mainBadge, t('fmt.mainBadge'));
-          patchAttr(refs.mainBadge, 'hidden', subCount === 0);
+          if (refs.mainBadge) {
+            patchText(refs.mainBadge, t('fmt.mainBadge'));
+            patchAttr(refs.mainBadge, 'hidden', subCount === 0);
+          }
           patchAttr(refs.subToggleBtn, 'hidden', subCount === 0);
           if (subCount > 0) {
             const toggleText =
@@ -551,17 +624,13 @@ export const LiveActivityWidget = defineComponent({
                     run: runSubCount,
                     total: subCount,
                   })
-                : t(isPureSwarm ? 'live.swarmToggleIdle' : 'live.subToggleIdle', {
+                : t(isPureSwarm ? 'live.swarmToggleIdle' : glass ? 'live.childCount' : 'live.subToggleIdle', {
                     total: subCount,
                   });
             patchText(refs.subToggleLabel, toggleText);
-            patchClasses(refs.subToggleBtn, { 'is-expanded': isExpanded });
+            patchAttr(refs.subToggleBtn, 'aria-label', toggleText);
+            syncSubToggle(refs.subToggleBtn, isExpanded);
             if (interactive) {
-              patchAttr(
-                refs.subToggleBtn,
-                'title',
-                isExpanded ? t('live.subCollapseTitle') : t('live.subExpandTitle')
-              );
               refs.subToggleBtn.onclick = (e) => {
                 e.stopPropagation();
                 const nextExpanded = !resolveIsExpanded(item);
@@ -575,6 +644,8 @@ export const LiveActivityWidget = defineComponent({
                 const wasMidAnim = Boolean(refs.subAnimTimer);
                 clearSubExpandAnim(refs);
                 manualSubExpandMap.set(item.cascadeId, nextExpanded);
+                // Reversing a collapse can reuse the already expanded keyed row.
+                syncSubToggle(refs.subToggleBtn, nextExpanded);
 
                 const modern = isModernUiActiveForElement(refs.cardEl);
                 if (!modern) {
@@ -624,8 +695,6 @@ export const LiveActivityWidget = defineComponent({
                     onLayoutChange?.();
                   }
                 } else {
-                  patchClasses(refs.subToggleBtn, { 'is-expanded': false });
-                  patchAttr(refs.subToggleBtn, 'title', t('live.subExpandTitle'));
                   if (curH > 0) {
                     refs.isCollapsingSubs = true;
                     patchClasses(host, { 'is-sub-animating': true });
@@ -669,7 +738,7 @@ export const LiveActivityWidget = defineComponent({
           }
 
           const mainLabel = formatLiveActivityLabel(act, 'live.thinking');
-          const detailStr = formatLiveActivityDetail(act);
+          const detailStr = glass ? models.get(item) : formatLiveActivityDetail(act);
           const mainTimerKey = `main:${item.cascadeId}`;
           activeTimerKeys.add(mainTimerKey);
           bindLiveElapsedTimer(
@@ -679,19 +748,28 @@ export const LiveActivityWidget = defineComponent({
             refs.elapsedEl
           );
 
-          patchText(refs.mainPhase, mainLabel);
-          const progText = subCount && item.stepCount!=null ? t('header.convMetaSteps',{count:item.stepCount})
+          patchText(refs.mainPhase, glass && act.waitingApproval ? t('live.approval') : mainLabel);
+          const progText = glass ? '' : subCount && item.stepCount != null
+            ? t('header.convMetaSteps', { count: item.stepCount })
             : act.stepProgress ? `[${act.stepProgress}]` : '';
-          patchAttr(refs.mainProgress, 'hidden', !progText);
-          if (progText) {
-            patchText(refs.mainProgress, progText);
+          if (refs.mainProgress) {
+            patchAttr(refs.mainProgress, 'hidden', !progText);
+            if (progText) patchText(refs.mainProgress, progText);
+          }
+          if (glass) {
+            patchClasses(refs.mainRowEl, {
+              'is-awaiting': !!act.waitingApproval,
+              'is-waiting-children': act.actionKey === 'waiting_subagent',
+            });
+            patchAttr(refs.mainRowEl, 'title',
+              [convTitle, detailStr || t('fmt.unknownModel'), mainLabel].join(' · '));
           }
 
-          patchAttr(refs.mainSep, 'hidden', !detailStr);
+          if (refs.mainSep) patchAttr(refs.mainSep, 'hidden', !detailStr);
           patchAttr(refs.mainDetail, 'hidden', !detailStr);
           patchText(refs.mainDetail, detailStr);
 
-          if (interactive && !showSessionExtras) {
+          if (interactive && !showSessionExtras && !glass) {
             const fullTooltip = `[${convTitle}] ${t('fmt.mainAgent')} · ${mainLabel}${progText ? ` ${progText}` : ''}${detailStr ? ` · ${detailStr}` : ''}`;
             patchAttr(refs.cardEl, 'title', fullTooltip);
           }
@@ -723,8 +801,8 @@ export const LiveActivityWidget = defineComponent({
             patchKeyedList(refs.subListEl, subItems, {
               keyFn: (sub) => sub.cascadeId,
               sigFn: (sub) =>
-                `${locale}:${sub.cascadeId}:${sub.index}:${sub.agentKind || ''}:${sub.swarmState || ''}:${sub.role}:${sub.isRunning}:${sub.stepCount}:${sub.liveActivity?.signature || ''}:${sub.isRunning ? activityTimersMap.has(`sub:${sub.cascadeId}`) : true}`,
-              createRow: createLiveSubRow,
+                `${locale}:${sub.cascadeId}:${sub.index}:${sub.agentKind || ''}:${sub.swarmState || ''}:${sub.role}:${sub.isRunning}:${glass ? models.get(sub) : sub.stepCount}:${detailStr}:${activitySignature(sub.liveActivity)}:${sub.isRunning ? activityTimersMap.has(`sub:${sub.cascadeId}`) : true}`,
+              createRow: () => createLiveSubRow(glass),
               updateRow: (subRefs, sub) => {
                 const subAct = sub.liveActivity || {
                   phase: sub.isRunning ? 'thinking' : 'done',
@@ -744,6 +822,7 @@ export const LiveActivityWidget = defineComponent({
                   'is-done': !sub.isRunning && !isWaitingSub,
                   'is-waiting-sub': isWaitingSub,
                   'is-killed-sub': isKilledSub,
+                  'is-awaiting': glass && !!subAct.waitingApproval,
                 });
 
                 const badgeCls = getAgentBadgeClass(sub.index || 1, false);
@@ -765,7 +844,9 @@ export const LiveActivityWidget = defineComponent({
                   sub.customRole !== undefined
                     ? sub.customRole || fallbackRole
                     : sub.role || sub.shortLabel || fallbackRole;
-                patchText(subRefs.subRole, roleText);
+                const role = glass && (roleText === sub.executedModel || roleText === sub.modelSelection?.model)
+                  ? fallbackRole : roleText;
+                patchText(subRefs.subRole, role);
 
                 const idleFallbackKey = isKilledSub
                   ? 'live.killed'
@@ -775,27 +856,30 @@ export const LiveActivityWidget = defineComponent({
                 const subLabel = sub.isRunning
                   ? formatLiveActivityLabel(subAct, 'live.running')
                   : formatLiveActivityLabel(subAct, idleFallbackKey);
-                const subDetail = formatLiveActivityDetail(subAct);
-                const subProg = sub.isRunning && sub.stepCount!=null ? ' · '+t('header.convMetaSteps',{count:sub.stepCount})
-                  : subAct.stepProgress ? ` [${subAct.stepProgress}]` : '';
-                const summaryStr = showSessionExtras
-                  ? sub.isRunning || sub.stepCount==null
-                    ? `${subLabel}${subProg}${subDetail ? ` · ${subDetail}` : ''}`
-                    : isKilledSub
-                      ? t('live.killedWithSteps', { steps: sub.stepCount })
-                      : isWaitingSub
-                        ? t('live.waitingWithSteps', { steps: sub.stepCount })
-                        : t('live.doneWithSteps', { steps: sub.stepCount })
-                  : [`${subLabel}${subProg}`.trim(), subDetail].filter(Boolean).join(' ');
-                patchAttr(subRefs.subSummary, 'hidden', !summaryStr);
-                patchText(subRefs.subSummary, summaryStr);
-
-                if (interactive && !showSessionExtras) {
-                  patchAttr(
-                    subRefs.rowEl,
-                    'title',
-                    `[${subBadgeText}] ${roleText}${summaryStr ? ` ${summaryStr}` : ''}`
-                  );
+                if (glass) {
+                  const model = models.get(sub);
+                  const display = model && model !== detailStr && model !== role ? model : '';
+                  patchAttr(subRefs.subModel, 'hidden', !display);
+                  patchText(subRefs.subModel, display);
+                  patchText(subRefs.subSummary, subAct.waitingApproval ? t('live.approval') : subLabel);
+                  patchAttr(subRefs.subElapsed, 'hidden', !sub.isRunning);
+                  patchAttr(subRefs.rowEl, 'title',
+                    [subBadgeText, role, model || t('fmt.unknownModel'), subLabel].join(' · '));
+                } else {
+                  const subDetail = formatLiveActivityDetail(subAct);
+                  const subProg = sub.isRunning && sub.stepCount != null
+                    ? ' · ' + t('header.convMetaSteps', {count:sub.stepCount})
+                    : subAct.stepProgress ? ` [${subAct.stepProgress}]` : '';
+                  const summaryStr = showSessionExtras
+                    ? sub.isRunning || sub.stepCount == null
+                      ? `${subLabel}${subProg}${subDetail ? ` · ${subDetail}` : ''}`
+                      : t(idleFallbackKey + 'WithSteps', { steps: sub.stepCount })
+                    : [`${subLabel}${subProg}`.trim(), subDetail].filter(Boolean).join(' ');
+                  patchAttr(subRefs.subSummary, 'hidden', !summaryStr);
+                  patchText(subRefs.subSummary, summaryStr);
+                  if (interactive && !showSessionExtras) {
+                    patchAttr(subRefs.rowEl, 'title', `[${subBadgeText}] ${roleText} ${summaryStr}`);
+                  }
                 }
 
                 if (sub.isRunning) {
@@ -804,15 +888,15 @@ export const LiveActivityWidget = defineComponent({
                   bindLiveElapsedTimer(
                     subTimerKey,
                     `${sub.cascadeId}:${subAct.signature || subLabel}`,
-                    subAct.startedAtMs || sub.lastModifiedMs,
+                    subAct.startedAtMs || sub.startedAtMs || sub.lastModifiedMs,
                     subRefs.subElapsed
                   );
                 } else {
                   activityTimersMap.delete(`sub:${sub.cascadeId}`);
-                  patchText(
-                    subRefs.subElapsed,
-                    sub.stepCount==null ? '—' : t('header.convMetaSteps', { count: sub.stepCount })
-                  );
+                  if (!glass) {
+                    patchText(subRefs.subElapsed, sub.stepCount == null ? '—' :
+                      t('header.convMetaSteps', { count: sub.stepCount }));
+                  }
                 }
               },
             });

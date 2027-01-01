@@ -5,7 +5,7 @@
  */
 
 import { defineComponent } from '../../core/component.js';
-import { isModernUiActiveForElement } from '../../core/appearance.js';
+import { usesLiquidGlass, isModernUiActiveForElement } from '../../core/appearance.js';
 import {
   h,
   patchAttr,
@@ -312,7 +312,7 @@ export const ContextWindowWidget = defineComponent({
     }
     children.push(ctxSegmentBar.el, ctxLegendGrid);
 
-    const ctxPanel = h('section', { className: 'panel' }, children);
+    const ctxPanel = h('section', { className: 'panel context-panel' }, children);
 
     let latestData = null;
     let ctxPillsExpanded = false;
@@ -397,6 +397,7 @@ export const ContextWindowWidget = defineComponent({
       } = resolveScopedConversation(data, 'all', getCtxAgentId());
 
       const active = scopedConv || data?.activeConversation || {};
+      const glass = interactiveInspector && usesLiquidGlass(data?.settings);
       const ctx = ctxAgent?.context || active.context || {};
       patchAttr(titleTextEl,'title',ctx.pendingTokens ? t('ctx.ch.pendingTitle') :
         ctx.source==='localEstimate' ? t('ctx.localEstimate') : null);
@@ -433,8 +434,10 @@ export const ContextWindowWidget = defineComponent({
           const pillItems = [
             {
               key: 'auto',
-              label: t('ctx.followActive', { badge: activeBadgeText }),
-              title: t('ctx.followActiveTitle'),
+              label: glass ? t('ctx.followShort') : t('ctx.followActive', { badge: activeBadgeText }),
+              title: glass
+                ? `${t('ctx.followActive', { badge: activeBadgeText })} · ${t('ctx.followActiveTitle')}`
+                : t('ctx.followActiveTitle'),
               isActive: effectiveCtxScope === 'auto',
               mode: 'ctx-only',
             },
@@ -464,7 +467,8 @@ export const ContextWindowWidget = defineComponent({
           const needsCollapse = totalAllWidth > availRowWidth && allAgentPills.length > 2;
 
           if (needsCollapse && !ctxPillsExpanded) {
-            const toggleSample = t('ctx.expandMore', { count: allAgentPills.length });
+            const moreLabel = count => glass ? `+${count}` : t('ctx.expandMore', { count });
+            const toggleSample = moreLabel(allAgentPills.length);
             const toggleReservePx = CTX_PILL_GAP_PX + estimateCtxPillWidth(toggleSample, true);
             let usedW = firstPillWidth;
             let fitCount = 0;
@@ -492,8 +496,8 @@ export const ContextWindowWidget = defineComponent({
             const hiddenCount = allAgentPills.length - visibleAgentPills.length;
             pillItems.push(...visibleAgentPills, {
               key: '__toggle_more__',
-              label: t('ctx.expandMore', { count: hiddenCount }),
-              title: t('ctx.expandMoreTitle', { count: allAgentPills.length - 1 }),
+              label: moreLabel(hiddenCount),
+              title: t('ctx.expandMoreTitle', { count: hiddenCount }),
               isActive: false,
               isMoreToggle: true,
               isExpanded: false,
@@ -535,6 +539,9 @@ export const ContextWindowWidget = defineComponent({
               patchText(refs.labelSpan, item.label);
               patchAttr(refs.chevronEl, 'hidden', !item.isMoreToggle);
               patchAttr(refs.btn, 'title', item.title);
+              patchAttr(refs.btn, 'aria-label', item.isMoreToggle ? item.title : null);
+              patchAttr(refs.btn, 'aria-expanded', item.isMoreToggle ? String(item.isExpanded) : null);
+              patchAttr(refs.btn, 'aria-pressed', item.isMoreToggle ? null : String(item.isActive));
               patchAttr(refs.btn, 'data-pill-key', item.key);
               patchClasses(refs.btn, {
                 'is-active': item.isActive,
@@ -547,6 +554,9 @@ export const ContextWindowWidget = defineComponent({
                   const modern = isModernUiActiveForElement(ctxPanel);
                   const startH = Number(ctxInspectorBar.offsetHeight || 0);
                   clearCtxExpandAnim();
+                  // An interrupted collapse can retain the expanded row signature.
+                  patchClasses(refs.btn, { 'is-expanded': !ctxPillsExpanded });
+                  patchAttr(refs.btn, 'aria-expanded', String(!ctxPillsExpanded));
                   if (!modern || !(startH > 0)) {
                     ctxPillsExpanded = !ctxPillsExpanded;
                     if (latestData) update({ data: latestData });
@@ -602,7 +612,6 @@ export const ContextWindowWidget = defineComponent({
                     const targetH = Math.max(18, firstRowH);
                     ctxPillsExpanded = false;
                     isCollapsingCtxPills = true;
-                    patchClasses(refs.btn, { 'is-expanded': false });
                     for (const child of ctxPillGroup.children) {
                       if (Number(child.offsetTop || 0) > firstTop + 4) {
                         patchClasses(child, { 'is-pill-collapsing': true });
@@ -649,7 +658,9 @@ export const ContextWindowWidget = defineComponent({
         ctxToneCls ? `ctx-summary-pct text-mono ${ctxToneCls}` : 'ctx-summary-pct text-mono'
       );
       patchText(ctxPctEl, data && limitTokens && ctx.totalTokens != null ? `${usedPct}%` : '—');
-      patchText(ctxRatioEl, !limitTokens ? (ctx.totalTokens == null ? '' : formatTokens(totalTokens)) : data ? `(${formatTokens(totalTokens)} / ${formatTokens(limitTokens)})` : '');
+      const ratio = `${formatTokens(totalTokens)} / ${formatTokens(limitTokens)}`;
+      patchText(ctxRatioEl, !limitTokens ? (ctx.totalTokens == null ? '' : formatTokens(totalTokens))
+        : !data ? '' : glass ? ratio : `(${ratio})`);
       const isRunning = Boolean(aggregated?.isRunning || active.isRunning);
       ctxSegmentBar.setProps({
         context: { ...ctx, limitTokens, usedPct },
