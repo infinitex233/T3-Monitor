@@ -61,6 +61,14 @@ window.watchFamily=async ()=>{
     const c=telemetryStore.getState().telemetry.activeConversation;
     return !c.incomplete && c.totalTokens===1100 && c.stepCount===1 && c.recentSteps[0].turnId==='a';
   };
+  const latest=state.A.projection.providerTurns[0];
+  window.splitSessions=split=>{
+    state.A.projection.providerTurns=split ? [
+      {...latest,nativeThreadRef:{nativeId:'s2'}},
+      {...latest,id:'original',nativeThreadRef:{nativeId:'s1'}},
+    ] : [latest];
+    callbacks.get('A')();
+  };
   const originalFetch=window.fetch, originalInterval=window.setInterval, realNow=Date.now;
   let captured, cold=[state.B.projection.providerTurns[0]];
   const sample={source:'codex',modelKey:'gpt-6.3-astra',createdAtMs:Date.now()-3000,
@@ -446,6 +454,10 @@ with sync_playwright() as p:
             assert abs(panel.bounding_box()['height']-620)<1
     page.set_viewport_size({"width":1160,"height":860})
     page.evaluate('watchFamily()')
+    page.wait_for_function('retryReady()')
+    page.evaluate('splitSessions(true)')
+    page.wait_for_function("stepCount('A')===2")
+    page.evaluate('splitSessions(false)')
     page.wait_for_function('retryReady()')
     shot('family')
     expect(panel.locator('.session-follow-prefix')).to_have_text('本窗')

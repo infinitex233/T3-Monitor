@@ -9,6 +9,45 @@ import { hash, measurements } from '../backend/measurements.mjs';
 import { childSnapshotReady, conversation } from '../src/telemetry.js';
 import { retryMatcher } from '../src/native.js';
 
+test('different live sessions override weak retry matches and stale ledger aliases in either order',async()=>{
+  const matchKeys=[hash(JSON.stringify(['a','provider','pt','shared']))];
+  const first={id:'first',startedAt:100,status:'completed',providerThreadId:'pt',runId:'r1',
+    model:'gpt-6.3-astra',turnTokenUsage:{usageStatus:'complete',inputTokens:100,cachedInputTokens:0,outputTokens:50}};
+  const next={...first,id:'next',startedAt:200,runId:'r2',turnTokenUsage:{...first.turnTokenUsage,outputTokens:150}};
+  const live=(t,session)=>({...t,nativeThreadRef:{nativeId:session},nativeTurnRef:{nativeId:'shared'}});
+  const a=live(first,'s1'),b=live(next,'s2');
+  for (const ledger of [[{...first,matchKeys}],
+    [{...first,matchKeys},{...next,ledgerId:'first',matchKeys}],
+    [{...next,matchKeys},{...first,ledgerId:'next',matchKeys}]]) {
+    const requests={$turns:ledger};
+    const {promise,resolve}=Promise.withResolvers();
+    const match=retryMatcher(resolve);
+    const host={thread:{id:'a'},providerTurns:[b]};
+    if (match(host,ledger).retryPending) await promise;
+    const read=projection=>conversation({thread:{id:'a',stepCount:1},requests,projection});
+    for (const providerTurns of [[a,b],[b,a]]) {
+      const linked=match({...host,providerTurns},ledger);
+      const result=read(linked);
+      assert.equal(result.incomplete,false);
+      assert.equal(result.totalTokens,400);
+      assert.equal(result.stepCount,2);
+      assert.equal(childSnapshotReady(linked,ledger),false);
+      const paged=read(match({...host,providerTurns:[b]},ledger));
+      assert.equal(paged.totalTokens,400);
+      assert.equal(paged.stepCount,2);
+      for (const [id,tokens] of [['r1',250],['r2',150]]) {
+        const rolled=read({...linked,runs:[{id,status:'rolled_back'}]});
+        assert.equal(rolled.totalTokens,tokens);
+        assert.equal(rolled.stepCount,1);
+        assert.equal(rolled.incomplete,false);
+      }
+    }
+    const same=read(match({...host,providerTurns:[live(first,'s2'),b]},ledger));
+    assert.equal(same.totalTokens,250);
+    assert.equal(same.stepCount,1);
+  }
+});
+
 test('legacy migration, compressed lookup, continuation and late timing after restart',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'t3-monitor-history-'));
   const prev=[process.env.T3_USERDATA_DIR,process.env.CODEX_HOME];

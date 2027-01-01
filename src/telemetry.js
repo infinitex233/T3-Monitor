@@ -114,16 +114,37 @@ function mergedProjection(id,host,local) {
       merged.set(t.id,t);
     }
   }
-  for (const t of host.providerTurns || []) {
-    const ledgerId=t.ledgerId ?? aliases.get(t.id);
+  // A provider-only match can be disproved when both native sessions appear
+  // on the same page. Resolve the owner first, independent of projection order,
+  // before an alias can inherit its counters, records or rollback identity.
+  const live=host.providerTurns || [];
+  const sessions=providerSessions(Array.isArray(host.providerThreads) ? host.providerThreads : [],
+    t=>t.nativeThreadRef?.nativeId,t=>t.id);
+  const sessionOf=t=>t.nativeThreadRef?.nativeId || host.ledgerSessions?.get(t.id) ||
+    sessions.get(t.providerThreadId ?? known.get(t.id)?.providerThreadId);
+  const groupOf=t=>known.get(t.id)?.ledgerId ?? t.ledgerId ?? aliases.get(t.id) ?? t.id;
+  const owners=new Map(host.ledgerSessions);
+  for (const t of live) {
+    const group=groupOf(t),session=sessionOf(t);
+    if (session && (group===t.id || !owners.has(group))) owners.set(group,session);
+  }
+  for (const t of local) {
+    if (!t.ledgerId || !merged.has(t.id)) continue;
+    const session=host.ledgerSessions?.get(t.id),owner=owners.get(t.ledgerId);
+    if (session && owner && session!==owner) merged.set(t.id,{...t,ledgerId:undefined});
+  }
+  for (const t of live) {
+    const group=groupOf(t),session=sessionOf(t);
+    const conflict=session && owners.get(group)!==session;
+    const ledgerId=!conflict && group!==t.id ? group : undefined;
     const prior=known.get(t.id) ?? known.get(ledgerId);
-    if (!prior) { merged.set(t.id,t);continue; }
+    if (!prior) { merged.set(t.id,conflict ? {...t,ledgerId:undefined} : t);continue; }
     // Aliases share billing evidence but not attempt ownership or rollback state.
     const base=prior.id!==t.id ? {ledgerId,model:prior.model,status:prior.status,startedAt:prior.startedAt,
       providerThreadId:prior.providerThreadId,providerContext:prior.providerContext} : prior;
     let usage=t.turnTokenUsage ?? prior.turnTokenUsage;
     if (prior.turnTokenUsage?.multiModel && !usage?.models?.length) usage={...usage,multiModel:true};
-    merged.set(t.id,{...base,...t,live:true,tokenUsage:t.tokenUsage ?? prior.tokenUsage,turnTokenUsage:usage});
+    merged.set(t.id,{...base,...t,ledgerId,live:true,tokenUsage:t.tokenUsage ?? prior.tokenUsage,turnTokenUsage:usage});
   }
   return {...host,thread,coldResetAt,providerTurns:[...merged.values()].sort((a,b)=>time(a.startedAt)-time(b.startedAt))};
 }

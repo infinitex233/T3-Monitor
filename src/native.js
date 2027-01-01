@@ -13,7 +13,7 @@ async function digest(value) {
 export function retryMatcher(changed) {
   const ledgers=new WeakMap();
   return function match(host,local) {
-    if (!local?.length || !host?.providerTurns?.length) return host;
+    if (!local?.length || !host?.providerTurns) return host;
     let index=ledgers.get(local);
     if (!index) {
       const known=new Set(),keys=new Map(),withSession=new Set();
@@ -27,17 +27,22 @@ export function retryMatcher(changed) {
           if (t.matchKeys.length>1) withSession.add(key);
         }
       }
-      index={known,keys,withSession,lookups:new Map()};
+      index={known,keys,withSession,lookups:new Map(),sessions:new Map()};
       ledgers.set(local,index);
     }
-    if (!index.keys.size || host.providerTurns.every(t=>index.known.has(t.id))) return host;
+    if (!index.keys.size) return host;
     const sessions=new Map(host.providerThreads?.map?.(t=>[t.id,t.nativeThreadRef?.nativeId]));
     const providerTurns=[];
     let retryPending=false;
     for (const t of host.providerTurns) {
       const session=t.nativeThreadRef?.nativeId || sessions.get(t.providerThreadId);
-      const candidates=index.known.has(t.id) ? [] : turnMatchKeys(host.thread.id,t.providerThreadId,
-        session,t.nativeTurnRef?.nativeId);
+      if (index.known.has(t.id)) {
+        // Keep confirmed ownership across pages, only for this ledger's lifetime.
+        if (session) index.sessions.set(t.id,session);
+        providerTurns.push(t);
+        continue;
+      }
+      const candidates=turnMatchKeys(host.thread.id,t.providerThreadId,session,t.nativeTurnRef?.nativeId);
       if (!candidates.length) { providerTurns.push(t);continue; }
       const key=JSON.stringify(candidates);
       if (!index.lookups.has(key)) {
@@ -55,7 +60,7 @@ export function retryMatcher(changed) {
       if (ledgerId===undefined) retryPending=true;
       else providerTurns.push(ledgerId ? {...t,ledgerId} : t);
     }
-    return {...host,providerTurns,retryPending};
+    return {...host,providerTurns,retryPending,ledgerSessions:index.sessions};
   };
 }
 
