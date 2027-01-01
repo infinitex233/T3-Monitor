@@ -13,6 +13,8 @@ export function importedThreads(database, turns) {
   const source=database.prepare("SELECT 1 FROM sqlite_master WHERE name='provider_session_runtime'").get();
   if (!source) return [];
   const rows=database.prepare(`SELECT t.thread_id tid, t.default_provider driver,
+    active.provider_thread_id activeId, active.driver activeDriver,
+    json_extract(active.payload_json,'$.nativeThreadRef.nativeId') activeSession,
     first.provider_turn_id boundaryId,first.started_at cutoff,
     json_extract(first.payload_json,'$.nativeTurnRef.nativeId') boundaryTurn,
     coalesce(json_extract(first.payload_json,'$.nativeThreadRef.nativeId'),
@@ -23,6 +25,8 @@ export function importedThreads(database, turns) {
         WHEN 'claudeAgent' THEN json_extract(r.resume_cursor_json,'$.resume') END END session
     FROM orchestration_v2_projection_threads t
     LEFT JOIN provider_session_runtime r ON r.thread_id=t.thread_id
+    LEFT JOIN orchestration_v2_projection_provider_threads active
+      ON active.provider_thread_id=json_extract(t.payload_json,'$.activeProviderThreadId')
     LEFT JOIN orchestration_v2_projection_provider_turns first ON first.provider_turn_id=(
       SELECT v.provider_turn_id FROM orchestration_v2_projection_provider_turns v
       WHERE v.thread_id=t.thread_id
@@ -46,7 +50,9 @@ export function importedThreads(database, turns) {
     const valid=typeof r.session==='string' && r.session.length>0 &&
       (first || !present.has(r.session)) && !ambiguous.has(r.session);
     if (!valid && (first || r.boundaryId)) continue;
-    result.push({...r,session:valid?r.session:null,id:'$history',imported:true,state:'completed',
+    const providerThreadId=valid && !r.boundaryId && r.activeDriver===r.driver &&
+      r.activeSession===r.session ? r.activeId : undefined;
+    result.push({...r,session:valid?r.session:null,id:'$history',imported:true,state:'completed',providerThreadId,
       before:r.boundaryTurn,beforeId:first?.id});
   }
   return result;

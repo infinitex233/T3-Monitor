@@ -69,10 +69,28 @@ export function endpoint() {
   return {port,route:'/t3-monitor/'+key+'/v1/logs'};
 }
 
-export function listen(store,{port,route}=endpoint()) {
+export function listen(store,{port,route}=endpoint(),maintenance) {
   const consume=streamEvents(store);
   const max=8*1024*1024;
   const server=http.createServer({requestTimeout:10000,headersTimeout:5000},async(req,res)=>{
+    if (maintenance && req.headers.host==='127.0.0.1:'+server.address()?.port &&
+        req.url==='/t3-monitor/update' && req.headers.origin==='t3code://app') {
+      res.setHeader('Access-Control-Allow-Origin','t3code://app');
+      res.setHeader('Cache-Control','no-store');
+      if (req.method==='OPTIONS') {
+        res.writeHead(204,{'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'X-Monitor-Action'}).end();
+        return;
+      }
+      const action=req.headers['x-monitor-action'];
+      if (req.method==='POST' && (action==='check' || /^install-[a-f0-9]{40}$/.test(action))) {
+        req.resume();
+        try {
+          const result=await maintenance(action);
+          res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
+        } catch { res.writeHead(500).end(); }
+        return;
+      }
+    }
     if (req.method!=='POST'||req.url!==route||req.headers.origin||
         req.headers.host!=='127.0.0.1:'+server.address()?.port ||
         !/^application\/json\b/i.test(req.headers['content-type']||'')) {

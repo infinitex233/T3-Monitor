@@ -6,6 +6,7 @@ import {
   WINDOW_OVERLAY_METHODS,
 } from '../../../shared/window-bridge-protocol.mjs';
 import { App } from '../../App.js';
+import manifest from '../../../package.json' with { type: 'json' };
 import { onMonitorEscape } from '../../escape.js';
 import {
   PANEL_SCALE_FACTORS,
@@ -202,7 +203,7 @@ export function mountWindowOverlay(slot, stylesCss) {
     // 忽略残留节点清理异常
   }
 
-  const bundleVersion = '0.1.0';
+  const bundleVersion = manifest.version;
   setI18nLanguage(telemetryStore.getState().telemetry?.settings?.language);
   let disposed = false;
   let popoverOpen = false;

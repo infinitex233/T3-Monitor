@@ -139,8 +139,21 @@ window.showBreakdown=(input,localInput)=>{
     requests:{t:localInput===10000?[record(10000)]:[record(10000),record(localInput)]},
     projection:{thread:{id},providerTurns:[{id:'t',model:'Test model',status:'running',startedAt:now-12000}]}});
 };
-const requestUsage=()=>usageRequest(telemetryStore.getState(),+new Date(2026,11,30,18,37,21,234));
+window.showHistory=source=>{
+  const legacy=source==='codex', id='A', key=legacy?'$history':'t';
+  const row={source,createdAtMs:now-10000,isComplete:true,cacheReadTokens:8000,inputTokens:2000,
+    outputTokens:500,limitTokens:30000,historyProviderId:legacy?'p':undefined,contextMatched:!legacy,
+    contextBreakdown:legacy?{toolResultsTokens:8000,userInputTokens:2000}:
+      {totalTokens:9000,toolResultsTokens:8000,userInputTokens:1000}};
+  acceptThread({thread:{id},environmentId:'test',requests:{[key]:[row]},
+    context:legacy?null:{usedTokens:10500,maxTokens:50000},
+    projection:{thread:{id,activeProviderThreadId:'p'},
+      providerTurns:legacy?[]:[{id:key,providerThreadId:'p',status:'completed'}]}});
+};
+window.usageClock=+new Date(2026,11,30,18,37,21,234);
+const requestUsage=()=>usageRequest(telemetryStore.getState(),window.usageClock);
 window.pendingUsage=()=>acceptUsage('test',requestUsage(),{isPending:true});
+window.emptyUsage=()=>acceptUsage('test',requestUsage(),{data:{buckets:[]}});
 window.blockedUsage=()=>acceptUsage('test',requestUsage(),combineUsage([
   {isPending:true},{data:{accessRequests:[{}]}},{data:{buckets:[]}}]));
 window.showUsage=(costUsd=0.42,overrides={},extra=[])=>{
@@ -154,8 +167,16 @@ window.showUsage=(costUsd=0.42,overrides={},extra=[])=>{
 telemetryStore.subscribe(s=>s.selectedTimeRange,()=>showUsage(),{immediate:false});
 </script></html>"""
 
+updates=[]
 def intercept(route):
     url = urlsplit(route.request.url)
+    if url.hostname=='127.0.0.1' and url.path=='/t3-monitor/update':
+        headers={'Access-Control-Allow-Origin':'http://localhost','Access-Control-Allow-Headers':'X-Monitor-Action'}
+        if route.request.method=='OPTIONS':
+            return route.fulfill(status=204,headers=headers)
+        updates.append(route.request.headers['x-monitor-action'])
+        return route.fulfill(headers=headers,json=[{'status':'upToDateMsg'},
+            {'status':'available','version':'2.3.4','sha':'a'*40},{'status':'updateDirty'}][len(updates)-1])
     if url.hostname != "localhost":
         return route.abort()
     if url.path == "/":
@@ -655,6 +676,12 @@ with sync_playwright() as p:
         assert panel.locator('.ctx-segment-meter:visible .progress-seg.is-active').count()==expected
         if host>local:
             shot('context-sync')
+    for source,percent,label in [('codex','35%','模型回复'),('agy','21%','未分类')]:
+        page.evaluate('showHistory',source)
+        expect(panel.locator('.ctx-summary-pct:visible')).to_have_text(percent)
+        expect(legend.locator('.legend-item:visible')).to_have_count(3)
+        assert all(key in legend.inner_text() for key in ('工具结果','用户消息',label))
+        assert panel.locator('.ctx-segment-meter:visible .progress-seg.is-active').count()==3
     panel.locator('.ctx-legend-toggle').click()
     page.evaluate("switchThread('A')")
     page.get_by_text('曲线',exact=True).first.click()
@@ -663,7 +690,7 @@ with sync_playwright() as p:
     usage_tab=page.get_by_text("用量统计",exact=True).first
     usage_tab.click()
     page.evaluate('pendingUsage()')
-    loading=panel.get_by_text('正在读取 T3 用量…',exact=True)
+    loading=panel.get_by_text('正在读取用量…',exact=True)
     expect(loading).to_be_visible()
     cost=panel.locator('.cons-hero-cost')
     expect(cost).to_be_hidden()
@@ -673,6 +700,7 @@ with sync_playwright() as p:
     filter_box=filters.bounding_box()
     page.evaluate('showUsage()')
     shot("usage")
+    assert '当前环境' not in panel.locator('.cons-badge:visible').first.inner_text()
     assert panel.bounding_box()==cold and filters.bounding_box()==filter_box
     assert '$0.42' in panel.inner_text()
     peak=panel.locator('.trend-peak-pill:visible')
@@ -690,6 +718,47 @@ with sync_playwright() as p:
         page.evaluate('value=>showUsage(value)',updated)
         expect(cost).to_have_text(f'${updated}')
         assert panel.bounding_box()==cold
+    def verify_new_year(labels,width):
+        page.set_viewport_size({'width':width,'height':860})
+        page.evaluate('window.usageClock=+new Date(2027,0,1,18,37);showUsage()')
+        badge=panel.locator('.cons-badge:visible').first
+        positions=[]
+        for label in labels:
+            filters.get_by_text(label,exact=True).click()
+            expect(badge).to_be_visible()
+            expect(badge).to_have_attribute('title',re.compile('2027-01-01 18:37'))
+            if label==labels[1]:
+                expect(badge).to_have_attribute('title',re.compile('2026-12-31 18:37'))
+                assert '2026' not in badge.inner_text()
+                shot('usage-new-year-'+labels[0]+'-'+str(width))
+            positions.append(panel.evaluate('''el=>{
+              const box=s=>el.querySelector(s).getBoundingClientRect();
+              const h=box('.cons-overview-head'),c=box('.cons-overview-controls'),d=box('.cons-badge');
+              if(d.right>c.left+1 && d.bottom>c.top+1 || c.right>h.right+1) throw Error('header overlap');
+              const trend=el.querySelector('.trend-line').closest('.panel').getBoundingClientRect();
+              return [c.top-h.top,box('.cons-hero-cost').top-h.top,trend.top-h.top];
+            }'''))
+        for p in positions[1:]:
+            assert all(abs(x-y)<1 for x,y in zip(p,positions[0])),positions
+        head=panel.locator('.cons-overview-head')
+        before=head.bounding_box()['height']
+        page.evaluate('emptyUsage()')
+        expect(panel.locator('.cons-export-menu')).to_be_hidden()
+        assert head.bounding_box()['height']==before
+        for state in ['blockedUsage()', 'failUsage()']:
+            page.evaluate(state)
+            expect(head.locator('[role=status]')).to_be_visible()
+            assert head.evaluate('''el=>{
+              const msg=el.querySelector('[role=status]').getBoundingClientRect();
+              const controls=el.querySelector('.cons-overview-controls').getBoundingClientRect();
+              return msg.right<=controls.left+1 || msg.bottom<=controls.top+1;
+            }''')
+        page.set_viewport_size({'width':1160,'height':860})
+        page.evaluate('window.usageClock=+new Date(2026,11,30,18,37,21,234);showUsage()')
+        filters.get_by_text(labels[0],exact=True).click()
+    verify_new_year(['今天','24小时','7天','14天','30天'],1160)
+    verify_new_year(['今天','24小时','7天'],500)
+    verify_new_year(['今天','24小时','7天'],390)
     page.get_by_text('24小时',exact=True).first.click()
     expect(peak).to_contain_text('11:37')
     expect(peak).to_contain_text('11.0k')
@@ -728,6 +797,17 @@ with sync_playwright() as p:
     expect(peak).to_contain_text('12/30')
     page.get_by_text("偏好设置",exact=True).first.click()
     shot("settings")
+    row=panel.locator('.settings-maintenance')
+    check=row.locator('.settings-update')
+    assert not updates
+    assert row.evaluate('el=>Math.abs(el.firstElementChild.offsetTop-el.lastElementChild.offsetTop)<12')
+    check.click()
+    expect(panel.get_by_text('当前已是最新版本',exact=True)).to_be_visible()
+    check.click()
+    expect(check).to_have_text('升级至 v2.3.4')
+    check.click()
+    expect(panel.get_by_text('有本地改动，未更新',exact=True)).to_be_visible()
+    assert updates==['check','check','install-'+'a'*40]
     page.get_by_text('简洁 (如 6.3-astra high)',exact=True).first.click()
     page.get_by_text('原始 ID (如 gpt-6.3-astra high)',exact=True).last.click()
     page.wait_for_timeout(350)
@@ -745,10 +825,21 @@ with sync_playwright() as p:
     page.get_by_text('English',exact=True).first.click()
     page.wait_for_timeout(300)
     assert 'Chat composer' not in panel.inner_text() and 'Settings' in panel.inner_text()
+    expect(check).to_have_text('Check Updates')
+    page.set_viewport_size({'width':390,'height':740})
+    row.scroll_into_view_if_needed()
+    assert row.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+    assert row.evaluate('el=>Math.abs(el.firstElementChild.offsetTop-el.lastElementChild.offsetTop)<12')
+    shot('settings-en-narrow')
+    page.set_viewport_size({'width':1160,'height':860})
     assert 'Raw ID (e.g. gpt-6.3-astra high)' in panel.inner_text()
     assert all(label not in panel.inner_text() for label in ['Overview metrics','Footer metrics','Detail columns'])
     saved=page.evaluate("JSON.parse(localStorage.getItem('t3-monitor.preferences.v1'))")
     assert saved['language']=='en-US'
+    page.get_by_text('Usage',exact=True).first.click()
+    verify_new_year(['Today','24h','7d','30d'],1160)
+    verify_new_year(['Today','24h','7d'],500)
+    verify_new_year(['Today','24h','7d'],390)
     assert not {'overviewMetrics','topbarCapsuleSlots','stepTableColumns'}.intersection(saved)
     page.get_by_text('Live',exact=True).first.click()
     expect(summary_labels).to_have_text(['Speed','TTFT','Cache','Cost'])

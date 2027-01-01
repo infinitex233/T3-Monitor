@@ -3,8 +3,30 @@ import { buildSlimStepFromAccounting } from './trajectory-sqlite-ledger.mjs';
 import { promptHistory } from './prompt.mjs';
 import { previousTiming } from './measurements.mjs';
 import { effortTier, modelParts } from '../shared/model-identity.mjs';
-import { MEASUREMENT_VERSION, MIN_MEAN_OUTPUT_TOKENS, MIN_SPEED_DURATION_SECONDS,
+import { extractModelSteps, extractContextBreakdown, MEASUREMENT_VERSION, MIN_MEAN_OUTPUT_TOKENS, MIN_SPEED_DURATION_SECONDS,
   measureDecodeSpeed, filterRelativeHeldBursts } from '../trajectory-metrics.mjs';
+
+// AGY may backfill a previous generator's breakdown onto the final step.
+// Only a directly linked generator can support a partial host window.
+export function agyRequests(steps, generators=[]) {
+  const byStep=new Map();
+  for (const g of generators) if (g?.chatModel)
+    for (const index of g.stepIndices || []) byStep.set(Number(index),g.chatModel);
+  for (const [index,step] of steps.entries()) {
+    const m=step?.metadata;
+    const inline=m?.generatorMetadata?.find?.(g=>g?.chatModel);
+    if (inline) byStep.set(Number(m.sourceTrajectoryStepInfo?.stepIndex ?? index),inline.chatModel);
+  }
+  return extractModelSteps(steps,generators).map(step=>{
+    const row=agyRequest(step,step);
+    if (!row.contextBreakdown || row.isCompactionStep || !row.isComplete) return row;
+    const chat=byStep.get(Number(step.stepIndex));
+    if (chat?.usage && ['inputTokens','cacheReadTokens','outputTokens'].every(k=>chat.usage[k]===row[k]) &&
+        extractContextBreakdown(chat)?.totalTokens===row.contextBreakdown.totalTokens)
+      row.contextMatched=true;
+    return row;
+  });
+}
 
 export function agyRequest(accounting, detail={}) {
   const s = buildSlimStepFromAccounting(accounting);
@@ -18,6 +40,7 @@ export function agyRequest(accounting, detail={}) {
     if (Number.isSafeInteger(n) && n>=0) contextBreakdown[k+'Tokens']=n;
   }
   return { source:'agy', contextBreakdown:contextBreakdown.totalTokens ? contextBreakdown : undefined,
+    contextMatched:detail.contextMatched===true || undefined,
     limitTokens:detail?.maxContextBudgetTokens || detail?.reportedContextLimitTokens, createdAtMs, modelKey, responseModel, apiProvider, modelDisplayName,
     inputTokens, cacheReadTokens, outputTokens, thinkingTokens, totalDurationSec, totalTokPerSec,
     nativeTtftSec, speedSampleEligible, speedReason, isComplete, isCompactionStep, isImageGenStep, measurementVersion };
@@ -26,23 +49,56 @@ export function agyRequest(accounting, detail={}) {
 export function codexReader() {
   const turns = new Map(), seen = new Set();
   const prompt=promptHistory();
+  let current;
+  const limit=n=>Number.isSafeInteger(n) && n>0 ? n : undefined;
   function read(line) {
-    if (!/turn_context|token_usage_record|task_started|item_completed|task_complete|turn_aborted|thread_rolled_back|session_meta|world_state|response_item|compacted/.test(line.slice(0,180))) return;
+    if (!/turn_context|token_usage_record|token_count|task_started|item_completed|task_complete|turn_aborted|thread_rolled_back|session_meta|world_state|response_item|compacted/.test(line.slice(0,180))) return;
     let event;
     try { event = JSON.parse(line); } catch { return; }
     const {payload:p} = event;
     const at = Date.parse(event.timestamp);
     if (p) prompt.observe(event.type,p);
+    if (event.type==='compacted') {
+      const owner=turns.get(p?.turn_id ?? current);
+      const last=owner?.rows.at(-1);
+      if (last) last.contextReset=true;
+      else if (owner && !owner.resetPrevious) {
+        // A new turn can compact before it produces its first response.
+        // Remember who invalidated the previous row so rollback can undo it.
+        const ordered=[...turns.values()];
+        const prev=ordered.slice(0,ordered.indexOf(owner)).findLast(t=>t.rows.length)?.rows.at(-1);
+        if (prev && !prev.contextReset) {
+          prev.contextReset=true;
+          owner.resetPrevious=prev;
+        }
+      }
+    }
+    // token_count can omit the turn ID. Only annotate the matching response,
+    // never create an extra billed request from cumulative usage.
+    if (event.type==='event_msg' && p?.type==='token_count') {
+      const last=turns.get(p.turn_id ?? current)?.rows.at(-1);
+      const u=p.info?.last_token_usage, max=limit(p.info?.model_context_window);
+      if (last && max && u?.input_tokens===last.inputTokens+last.cacheReadTokens &&
+          u.cached_input_tokens===last.cacheReadTokens && u.output_tokens===last.outputTokens)
+        last.limitTokens=max;
+      return;
+    }
     if (event.type==='event_msg' && p?.type==='thread_rolled_back') {
+      current=undefined;
       const n=p.num_turns;
       if (Number.isSafeInteger(n) && n>0) {
-        for (const id of [...turns.keys()].slice(-n)) turns.delete(id);
+        for (const id of [...turns.keys()].slice(-n)) {
+          const prior=turns.get(id).resetPrevious;
+          if (prior) delete prior.contextReset;
+          turns.delete(id);
+        }
       } else turns.clear();
       return;
     }
     if (!p?.turn_id || !Number.isFinite(at)) return;
     if (p.type === 'task_started') {
-      turns.set(p.turn_id,{rows:[],first:0,boundary:at,previousEnd:at});
+      current=p.turn_id;
+      turns.set(current,{rows:[],first:0,boundary:at,previousEnd:at,limitTokens:limit(p.model_context_window)});
     }
     const turn = turns.get(p.turn_id);
     if (!turn) return;
@@ -77,7 +133,7 @@ export function codexReader() {
         effort:effortTier(p.effort ?? p.reasoning_effort) ||
           (turn.effort && turn.model === modelParts(p.model).name ? turn.effort : undefined),
         earliest:turn.previousEnd,visible:turn.visible,
-        contextBreakdown:prompt.snapshot(input),
+        contextBreakdown:prompt.snapshot(input),limitTokens:turn.limitTokens,
         inputTokens:input-cache,cacheReadTokens:cache,cacheCreationTokens:u.cache_write_input_tokens,
         outputTokens:out,thinkingTokens:u.reasoning_output_tokens || 0});
       turn.previousEnd=turn.boundary=at;

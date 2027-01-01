@@ -74,7 +74,9 @@ if (patched) {
 }
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE'));
 fs.copyFileSync(path.join(root, 'third-party', 'T3-Code-MIT.txt'), path.join(out, 'LICENSE-T3'));
+if (!patched && process.argv.includes('--require-monitor')) process.exit(2);
 const target = path.join(out, 'monitor');
+const {version:pluginVersion}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 for (const folder of ['src', 'shared']) {
   fs.cpSync(path.join(root, folder), path.join(target, folder), { recursive: true });
 }
@@ -86,6 +88,9 @@ const styles = ['tokens','base','animations','controls','views-overview','views-
   'views-tables','views-settings','overlay','modern-ui','liquid-glass'];
 const css = styles.map(name => fs.readFileSync(path.join(root, 'src', 'styles', name + '.css'), 'utf8')).join('\n');
 fs.writeFileSync(path.join(target, 'styles.js'), 'export default ' + JSON.stringify(css));
+const monitorPort=Number(process.env.T3_MONITOR_PORT || 43187);
+if (!Number.isInteger(monitorPort) || monitorPort<1 || monitorPort>65535) throw new Error('Invalid monitor port');
+fs.writeFileSync(path.join(target,'package.json'),JSON.stringify({version:pluginVersion,type:'module',monitorPort}));
 fs.cpSync(target,path.join(out,bundle),{recursive:true});
 // Preserve only the locally generated snapshots during a frontend exchange.
 // Never include the database or the telemetry receiver in the web bundle.

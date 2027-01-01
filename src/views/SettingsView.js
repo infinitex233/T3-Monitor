@@ -5,6 +5,7 @@
  */
 
 import { defineComponent } from '../core/component.js';
+import manifest from '../../package.json' with {type:'json'};
 import {
   normalizeClientFontScale,
   normalizeClientModernUi,
@@ -77,6 +78,7 @@ export const SettingsView = defineComponent({
     let displayTimer = null;
     let displaySaveSeq = 0;
     let maintTimer = null;
+    let updateStatus;
     let resetConfirmTimer = null;
     let resetConfirmArmed = false;
     let isResetting = false;
@@ -87,6 +89,7 @@ export const SettingsView = defineComponent({
       text: '',
     });
     const maintStatusText = h('span', {
+      role: 'status',
       className: 'text-muted settings-panel-status',
       text: '',
     });
@@ -106,6 +109,7 @@ export const SettingsView = defineComponent({
     }
 
     function showMaintFeedback(text, autoClearMs = 2500) {
+      updateStatus=undefined;
       if (maintTimer) {
         clearTimeout(maintTimer);
         maintTimer = null;
@@ -116,9 +120,15 @@ export const SettingsView = defineComponent({
         maintTimer = setTimeout(() => {
           maintTimer = null;
           patchText(maintStatusText, '');
+          updateStatus=undefined;
           patchAttr(maintStatusText, 'title', null);
         }, autoClearMs);
       }
+    }
+
+    function showUpdateFeedback(key,ms) {
+      showMaintFeedback(t('settings.gen.'+key),ms);
+      updateStatus=key;
     }
 
     async function persistQuickPatch(patchObj) {
@@ -231,13 +241,64 @@ export const SettingsView = defineComponent({
       h('div', { className: 'form-row' }, [modelFormatLabelEl, stepModelSelect.el]),
     ]);
 
-    // Card 2: 数据与维护 (版本与价格同步 + 重建缓存 / 恢复默认)
+    // Card 2: local plugin version, manual update and reset.
     const maintTitleEl = h('span', { text: t('settings.simple.maintTitle') });
-    const versionRowLabelEl = h('span', {
-      className: 'form-label',
-      text: t('settings.simple.versionRow'),
-    });
-    const versionTagEl = h('span', { className: 'text-mono text-secondary', text: 'v0.1.0' });
+    const versionTagEl = h('span', { className: 'text-mono text-secondary', text: 'v'+manifest.version });
+    const updateText = h('span', {text:t('settings.gen.checkUpdateBtn')});
+    const updateBtn = h('button',{type:'button',className:'btn-secondary settings-update',onClick:updatePlugin},[
+      createSvgIcon('arrow-down',{size:12}),updateText,
+    ]);
+    let offer, pendingUpdate;
+    function renderUpdate() {
+      const label=pendingUpdate ? (offer?'capsule.updating':'settings.gen.checkingBtn') :
+        !offer ? 'settings.gen.checkUpdateBtn' : offer.rebuild ? 'settings.gen.rebuildBtn' : 'settings.gen.upgradeToBtn';
+      patchText(updateText,t(label,{ver:offer?.version}));
+      patchClasses(updateBtn,{'btn-primary':!!offer,'btn-secondary':!offer});
+      patchAttr(updateBtn,'disabled',!!pendingUpdate || isResetting);
+      patchAttr(resetAllBtn,'disabled',!!pendingUpdate || isResetting);
+    }
+    function cancelUpdate() {
+      pendingUpdate?.abort();
+      pendingUpdate=offer=undefined;
+      showMaintFeedback('');
+      renderUpdate();
+    }
+    async function updatePlugin() {
+      if (pendingUpdate || isResetting) return;
+      disarmResetConfirm();
+      const controller=pendingUpdate=new AbortController();
+      renderUpdate();
+      showUpdateFeedback(offer?'downloadingMsg':'checkingMsg',0);
+      try {
+        const response=await fetch('http://127.0.0.1:'+(manifest.monitorPort || 43187)+'/t3-monitor/update',{
+          method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
+          headers:{'X-Monitor-Action':offer?'install-'+offer.sha:'check'},
+          signal:AbortSignal.any([controller.signal,AbortSignal.timeout(90000)]),
+        });
+        if (!response.ok) throw new Error();
+        const result=await response.json();
+        if (controller.signal.aborted) return;
+        offer=undefined;
+        if (result.status==='available' && /^[a-f0-9]{40}$/.test(result.sha) && /^\d+\.\d+\.\d+$/.test(result.version)) {
+          offer=result;
+          showMaintFeedback('');
+        } else {
+          const allowed=['updateDirty','updateBranch','updateBusy','updateReady','updateBuild','upToDateMsg'];
+          const status=allowed.includes(result.status)?result.status:'updateRetry';
+          showUpdateFeedback(status,status==='updateReady'?0:5000);
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        offer=undefined;
+        showUpdateFeedback('updateUnavailable',5000);
+      } finally {
+        if (pendingUpdate===controller) {
+          pendingUpdate=undefined;
+          renderUpdate();
+          refreshScroll();
+        }
+      }
+    }
 
     const resetBtnText = h('span', { text: t('settings.oth.resetAllBtn') });
     function disarmResetConfirm() {
@@ -271,6 +332,7 @@ export const SettingsView = defineComponent({
           }
           disarmResetConfirm();
           isResetting = true;
+          renderUpdate();
           patchAttr(resetAllBtn, 'disabled', true);
           patchText(resetBtnText, t('settings.oth.resettingBtn'));
           showMaintFeedback(t('settings.oth.resettingBtn'), 0);
@@ -282,6 +344,7 @@ export const SettingsView = defineComponent({
             showMaintFeedback(t('settings.saveFailed'), 2800);
           } finally {
             isResetting = false;
+            renderUpdate();
             patchAttr(resetAllBtn, 'disabled', false);
             patchText(resetBtnText, t('settings.oth.resetAllBtn'));
           }
@@ -298,18 +361,13 @@ export const SettingsView = defineComponent({
         ]),
         maintStatusText,
       ]),
-      h('div', { className: 'form-row' }, [
-        versionRowLabelEl,
-        h('div', { className: 'settings-compact-actions' }, [
-          h('span', { className: 'settings-version-badge' }, [
-            createBrandIcon({ size: 14, className: 'settings-version-logo' }),
-            versionTagEl,
-          ]),
+      h('div', { className: 'form-row settings-maintenance' }, [
+        h('span', { className: 'settings-version-badge',title:'T3 Monitor v'+manifest.version }, [
+          createBrandIcon({ size: 14, className: 'settings-version-logo' }),
+          h('span',{className:'settings-product-name',text:'T3 Monitor'}),versionTagEl,
         ]),
-      ]),
-      h('div', { className: 'form-row' }, [
-        h('span', { text: 'T3 Monitor' }),
         h('div', { className: 'settings-compact-actions' }, [
+          updateBtn,
           resetAllBtn,
         ]),
       ]),
@@ -360,7 +418,12 @@ export const SettingsView = defineComponent({
       patchText(fontLabelEl, t('settings.gen.fontScale'));
       patchText(modelFormatLabelEl, t('settings.oth.modelFormat'));
       patchText(maintTitleEl, t('settings.simple.maintTitle'));
-      patchText(versionRowLabelEl, t('settings.simple.versionRow'));
+      if (updateStatus) {
+        const text=t('settings.gen.'+updateStatus);
+        patchText(maintStatusText,text);
+        patchAttr(maintStatusText,'title',text);
+      }
+      renderUpdate();
       if (!isResetting) {
         patchText(
           resetBtnText,
@@ -412,6 +475,7 @@ export const SettingsView = defineComponent({
       syncActiveTab
     );
 
+    const unsubRoute=telemetryStore.subscribe(st=>st.hostRouteConversationId,cancelUpdate,{immediate:false});
     const unsubUi = uiStore.subscribe(
       (st) => getVisibleMonitorView(st),
       syncActiveTab
@@ -426,6 +490,8 @@ export const SettingsView = defineComponent({
     );
 
     onCleanup(() => {
+      pendingUpdate?.abort();
+      unsubRoute();
       if (displayTimer) clearTimeout(displayTimer);
       if (maintTimer) clearTimeout(maintTimer);
       if (resetConfirmTimer) clearTimeout(resetConfirmTimer);

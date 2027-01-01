@@ -126,6 +126,29 @@ test('closing waits for final turns, counters and rollbacks before switching to 
   assert.equal(read(childHost([{...b,turnTokenUsage:{localCommand:true}}])).stepCount,1);
 });
 
+test('closing a child preserves the active provider window until local counters catch up',()=>{
+  const turn={...bill('a',100),providerThreadId:'p',activeProviderThreadId:'p'};
+  const contextUsage={usedTokens:150,maxTokens:1000};
+  const host={thread:{id:'child',activeProviderThreadId:'p'},providerTurns:[turn],
+    providerThreads:[{id:'p',contextUsage}]};
+  assert.equal(childSnapshotReady(host,[turn]),false);
+  assert.equal(childSnapshotReady(host,[{...turn,providerContext:{...contextUsage,usedTokens:100}}]),false);
+  assert.equal(childSnapshotReady(host,[{...turn,providerContext:contextUsage}]),true);
+  Object.assign(contextUsage,{inputTokens:100,outputTokens:50,cachedInputTokens:0});
+  const local={...turn,providerContext:{...contextUsage}};
+  for (const key of ['inputTokens','outputTokens','cachedInputTokens']) {
+    assert.equal(childSnapshotReady(host,[{...local,providerContext:{...contextUsage,[key]:1}}]),false);
+  }
+  host.turnItems=[{item:{type:'compaction',status:'completed',completedAt:200,providerThreadId:'p'}}];
+  assert.equal(childSnapshotReady(host,[local]),false);
+  local.contextResetAt=200;
+  assert.equal(childSnapshotReady(host,[local]),true);
+  const requests={$turns:[local],a:[{...row(110,10,1),contextBreakdown:{userInputTokens:100}}]};
+  assert.equal(conversation({threadId:'child',requests}).context.userInputTokens,undefined);
+  requests.a[0].createdAtMs=210;
+  assert.equal(conversation({threadId:'child',requests}).context.userInputTokens,100);
+});
+
 test('partial projection fills cold turns once, prefers host totals and flags unresolved gaps',()=>{
   const a=bill('a',100),b=bill('b',200);
   const child={...subagentRows(detail('root',[task]))[0],stepCount:2,

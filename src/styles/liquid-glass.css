@@ -378,17 +378,6 @@ html[data-standalone="true"][data-ui-theme="liquid-glass"] #app-root,
   column-gap: 8px;
 }
 
-[data-ui-theme="liquid-glass"] .cons-overview-head .cons-overview-title {
-  flex: 1 0 auto;
-  min-width: max-content;
-}
-
-[data-ui-theme="liquid-glass"] .cons-overview-controls {
-  flex: 0 1 auto;
-  max-width: 100%;
-  margin-left: auto;
-}
-
 [data-ui-theme="liquid-glass"] .cons-overview-head .segmented {
   padding: 2px;
   gap: 1px;

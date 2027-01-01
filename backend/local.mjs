@@ -2,14 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { extractModelSteps } from '../trajectory-metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { zstdDecompressSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { getConversationDirs } from './config.mjs';
 import { readLocalSqliteTrajectory } from './cli-sqlite-reader.mjs';
 import { measurements, hash } from './measurements.mjs';
-import { agyRequest, codexReader } from './requests.mjs';
+import { agyRequest, agyRequests, codexReader } from './requests.mjs';
 import { importedThreads, claudeFiles, claudeReader, claudeRows, codexPath, usageArchive, matchesHostUsage } from './history.mjs';
 import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
 import { runEffort } from '../shared/model-identity.mjs';
@@ -75,6 +74,9 @@ const query = (hasLineage,hasRuns) => `SELECT t.thread_id tid, t.provider_turn_i
  ${hasLineage ? `CASE WHEN json_extract(h.payload_json,'$.lineage.relationshipToParent')='subagent'
    AND coalesce(json_extract(h.payload_json,'$.lineage.sideChat'),0)=0
    THEN coalesce(json_extract(t.payload_json,'$.tokenUsage'),'{}') END` : 'NULL'} childContext,
+ ${hasLineage ? `CASE WHEN json_extract(h.payload_json,'$.lineage.relationshipToParent')='subagent'
+   AND t.provider_thread_id=json_extract(h.payload_json,'$.activeProviderThreadId')
+   THEN json_extract(p.payload_json,'$.contextUsage') END` : 'NULL'} providerContext,
  (r.status IS 'rolled_back' OR json_extract(t.payload_json,'$.promptDropped') IS 1
    OR json_extract(t.payload_json,'$.turnTokenUsage.localCommand') IS 1) excluded
  FROM orchestration_v2_projection_provider_turns t
@@ -93,7 +95,7 @@ function atomic(file,text) {
 function readAgy(file) {
   const raw=readLocalSqliteTrajectory(file);
   if (!raw) return [];
-  return extractModelSteps(raw.steps,raw.generatorMetadata).map(s=>agyRequest(s,s));
+  return agyRequests(raw.steps,raw.generatorMetadata);
 }
 
 function oldRecords(dir,key) {
@@ -112,6 +114,7 @@ function childTurns(turns) {
     }
     return result;
   };
+  const active=turns.findLast(t=>!t.imported && t.providerThreadId===t.activeProviderThreadId);
   return turns.filter(t=>!t.imported).map((t,i)=>{
     const usage=JSON.parse(t.usage || '{}');
     const models=Array.isArray(usage?.models) ? usage.models : [];
@@ -120,10 +123,12 @@ function childTurns(turns) {
     const selectedModel=typeof t.selectedModel==='string' ? t.selectedModel : undefined;
     return {id:t.id,startedAt:t.start,completedAt:t.finish,status:t.state,
       providerThreadId:t.providerThreadId,activeProviderThreadId:i===0 ? t.activeProviderThreadId : undefined,
+      contextResetAt:i===0 ? t.contextResetAt : undefined,
       runAttemptId:t.attemptId,runId:t.runId,delegatedTaskId:t.taskId ?? undefined,
       runOrdinal:t.runOrdinal,selectedModel,effort:t.effort,
       model:typeof model==='string' ? model : undefined,
       tokenUsage:counters(JSON.parse(t.childContext || '{}')),
+      providerContext:t===active && t.providerContext ? counters(JSON.parse(t.providerContext)) : undefined,
       turnTokenUsage:{...counters(usage),usageStatus:usage?.usageStatus==='complete'?'complete':'partial'}};
   });
 }
@@ -153,6 +158,11 @@ export function collector(output = local,store=measurements()) {
       const hasPayload=table=>database.prepare('PRAGMA table_info(orchestration_v2_projection_'+table+')')
         .all().some(column=>column.name==='payload_json');
       const raw=database.prepare(query(hasPayload('threads'),hasPayload('runs'))).all(),nextClaude=new Map();
+      const reset=hasPayload('turn_items') && database.prepare(`SELECT
+        coalesce(json_extract(payload_json,'$.completedAt'),updated_at) stamp
+        FROM orchestration_v2_projection_turn_items
+        WHERE thread_id=? AND type IN ('compaction','context_compaction') AND status='completed'
+        AND (provider_thread_id=? OR provider_thread_id IS NULL) ORDER BY ordinal DESC LIMIT 1`);
       for (const row of raw) {
         if (row.childContext!=null && row.runOptions) {
           try { row.effort=runEffort({options:JSON.parse(row.runOptions)}) || undefined; }
@@ -213,7 +223,12 @@ export function collector(output = local,store=measurements()) {
       }
       for (const [tid,turns] of groups) {
         const key = hash(tid);
-        const signature = hash(JSON.stringify([9,turns,turns.map(t=>[stamps.get(t.session),
+        const first=turns[0];
+        if (reset && first.childContext!=null && first.activeProviderThreadId) {
+          const item=reset.get(tid,first.activeProviderThreadId);
+          if (item) first.contextResetAt=Date.parse(item.stamp) || 0;
+        }
+        const signature = hash(JSON.stringify([11,turns,turns.map(t=>[stamps.get(t.session),
           t.session && versions.get(hash(t.session))])]));
         const prev = last.get(key);
         if (prev && prev.signature===signature) {
@@ -271,6 +286,8 @@ export function collector(output = local,store=measurements()) {
               requests=native.get(r.session).filter(s=>s.createdAtMs>=Date.parse(r.start) &&
                 (!r.finish || s.createdAtMs<=Date.parse(r.finish)));
             }
+            if (r.imported && r.providerThreadId && requests.length)
+              requests[0]={...requests[0],historyProviderId:r.providerThreadId};
             if (r.imported && r.boundaryId) {
               const cutoff=Date.parse(r.cutoff);
               requests=requests.filter(x=>x.source==='codex'
@@ -299,8 +316,10 @@ export function collector(output = local,store=measurements()) {
             const old=prior[r.id]?.[i];
             if (!s.contextBreakdown && old?.contextBreakdown && s.createdAtMs===old.createdAtMs &&
                 s.modelKey===old.modelKey && s.inputTokens===old.inputTokens &&
-                s.cacheReadTokens===old.cacheReadTokens && s.outputTokens===old.outputTokens)
+                s.cacheReadTokens===old.cacheReadTokens && s.outputTokens===old.outputTokens) {
               s.contextBreakdown=agyRequest(old,old).contextBreakdown;
+              if (old.contextMatched) s.contextMatched=true;
+            }
           });
           // Native and host accounting are alternatives, never additive.
           if (reconciles(requests,u)) {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { codexReader, agyRequest } from '../backend/requests.mjs';
+import { codexReader, agyRequest, agyRequests } from '../backend/requests.mjs';
 import { measurements } from '../backend/measurements.mjs';
 import { listen,streamEvents } from '../backend/otel.mjs';
 import { promptHistory } from '../backend/prompt.mjs';
@@ -143,6 +143,11 @@ const hostWindow=r=>({inputTokens:r.inputTokens+r.cacheReadTokens,cachedInputTok
 
 test('live context keeps content categories through either ordering of host and native updates',()=>{
   const host=hostWindow(after);
+  const limits=[{...before,limitTokens:150000},{...after,limitTokens:250000}];
+  const earlier={...hostWindow(before),maxTokens:undefined};
+  assert.equal(contextWindow(earlier,limits).limitTokens,150000);
+  assert.equal(contextWindow(earlier,limits.slice(1)).limitTokens,undefined);
+  assert.equal(contextWindow(host,limits).limitTokens,200000);
   const c=view([before],liveTurn,host);
   assert.deepEqual(c.context,{...before.contextBreakdown,totalTokens:103000,limitTokens:200000,
     assistantTokens:1000,pendingTokens:1338,source:'localEstimate'});
@@ -232,6 +237,80 @@ test('AGY accounting tuples retain native context and use the shared speed media
   assert.equal(c.contextUsedPct,25);
   assert.equal(c.totalTokens,3480);
   assert.ok(!JSON.stringify(records).includes('private account'));
+});
+
+test('only a matching Codex token_count supplies a missing limit, including after compaction',()=>{
+  const {send,record,rows}=reader();
+  const count=(n,u)=>send(9300,{turn_id:undefined,type:'token_count',info:{model_context_window:n,last_token_usage:u}});
+  count(200000,{...usage,output_tokens:1});
+  count(-1,usage);
+  assert.equal(rows()[0].limitTokens,undefined);
+  count(200000,usage);
+  assert.equal(rows().length,1);
+  assert.equal(view(rows()).context.limitTokens,200000);
+  assert.equal(view(rows(),provider,{maxTokens:300000}).context.limitTokens,300000);
+  send(9400,{message:'summary'},'compacted');
+  assert.equal(view(rows()).context.totalTokens,null);
+  assert.equal(view(rows()).totalTokens,100916);
+  record(9500,'after',usage);
+  const recovered=view(rows(),{...provider,turnTokenUsage:null});
+  assert.ok(recovered.context.checkpointTokens>0);
+  assert.equal(recovered.context.limitTokens,undefined);
+});
+
+test('compaction before a new turn has usage invalidates the legacy tail until rollback',()=>{
+  const {send,rows}=reader();
+  const legacy=()=>conversation({threadId:'A',projection:{thread:{id:'A'},providerTurns:[]},requests:{$history:rows()}});
+  send(9500,{type:'task_started',turn_id:'new'});
+  send(9600,{turn_id:undefined,message:'summary'},'compacted');
+  assert.equal(legacy().context.totalTokens,null);
+  assert.equal(legacy().totalTokens,100916);
+  send(9700,{type:'thread_rolled_back',num_turns:1});
+  assert.equal(legacy().context.totalTokens,100916);
+});
+
+test('AGY partial categories require direct step metadata and matching provider counters',()=>{
+  const usage={inputTokens:100,cacheReadTokens:900,outputTokens:50,model:'test'};
+  const steps=[{metadata:{modelUsage:usage,createdAt:new Date(start).toISOString(),
+    completedAt:new Date(start+1000).toISOString()}}];
+  const read=(stepIndices=[0],u=usage)=>agyRequests(steps,[{stepIndices,chatModel:{
+    usage:u,promptSections:[{title:'System prompt',numTokens:800}]}}])[0];
+  const row=read();
+  const host={usedTokens:1050,maxTokens:5000};
+  const ctx=(r,h=host)=>contextWindow(h,[r]);
+  assert.equal(row.contextMatched,true);
+  assert.equal(ctx(row).systemPromptTokens,800);
+  assert.equal(ctx(row).unclassifiedTokens,250);
+  assert.equal(ctx(row).limitTokens,5000);
+  assert.equal(ctx(row,{usedTokens:1000}).unclassifiedTokens,200);
+  for (const r of [read([]),read([1]),read([0],{...usage,outputTokens:30}),
+      {...row,isCompactionStep:true},{...row,isComplete:false},
+      {...row,contextBreakdown:{systemPromptTokens:1100,totalTokens:1100}},
+      {...row,contextBreakdown:{systemPromptTokens:900,totalTokens:800}}]) {
+    assert.equal(ctx(r).unclassifiedTokens,1050);
+    assert.equal(ctx(r).systemPromptTokens,undefined);
+  }
+  assert.equal(ctx(row,{usedTokens:1049}).systemPromptTokens,undefined);
+  assert.equal(ctx(row,{...host,cachedInputTokens:700}).systemPromptTokens,undefined);
+  const projection={thread:{id:'A',activeProviderThreadId:'p'},
+    providerThreads:[{id:'other',contextUsage:{usedTokens:9}},{id:'p',contextUsage:host}],
+    providerTurns:[{id:'t',providerThreadId:'p',status:'completed'}]};
+  const selected=()=>conversation({threadId:'A',projection,requests:{t:[row]}});
+  assert.equal(selected().contextUsedPct,21);
+  assert.equal(selected().context.unclassifiedTokens,250);
+  assert.equal(selected().totalTokens,1050);
+  projection.providerTurns.unshift({id:'prev',providerThreadId:'p',status:'completed',
+    tokenUsage:{usedTokens:35,maxTokens:1000}});
+  assert.equal(selected().context.totalTokens,1050);
+  assert.equal(selected().context.systemPromptTokens,800);
+  projection.providerThreads[1].contextUsage={...host,cachedInputTokens:800};
+  assert.equal(selected().context.totalTokens,35);
+  projection.providerThreads[1].contextUsage=host;
+  projection.providerTurns.shift();
+  projection.turnItems=[{type:'context_compaction',status:'completed',completedAt:start+1200}];
+  assert.equal(selected().context.systemPromptTokens,undefined);
+  projection.providerTurns[0].promptDropped=true;
+  assert.equal(selected().context.totalTokens,null);
 });
 
 test('a file change before usage is not the request start',t=>{

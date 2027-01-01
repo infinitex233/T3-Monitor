@@ -18,7 +18,7 @@ import {
   patchText,
 } from '../core/domPatch.js';
 import {
-  formatDateSpanBadge,
+  usageDateLabels,
   formatPctNumber,
   formatTokensPrecise,
   formatUsd,
@@ -284,7 +284,9 @@ export const ConsumptionView = defineComponent({
     );
 
     // --- Section 1: 用量概览矩阵 (4 列核心指标 + Token 构成小字 + 底部 4 段比例条) ---
-    const dateSpanBadge = h('span', { className: 'cons-badge text-mono', text: '-- ~ --' });
+    const dateLabel = h('span', { className: 'cons-date-label' });
+    const dateCompact = h('span', { className: 'cons-date-compact' });
+    const dateSpanBadge = h('span', { className: 'cons-badge text-mono' },[dateLabel,dateCompact]);
     const heroTotalTokens = h('strong', { className: 'cons-hero-num text-mono', text: '0' });
     const heroSplitInputLabel = h('span', { text: t('cons.footInput') });
     const heroSplitInputVal = h('span', { text: '0' });
@@ -394,7 +396,7 @@ export const ConsumptionView = defineComponent({
         ]),
         h('div', { className: 'cons-overview-controls' }, [
           timeFilterSwitch.el,
-          consExportMenu.el,
+          h('span',{className:'cons-export-slot'},[consExportMenu.el]),
         ]),
       ]),
       customRangeBar,
@@ -649,7 +651,6 @@ export const ConsumptionView = defineComponent({
           : null;
       const acct = cons.account || preset?.account || {};
       consExportMenu.refs.setHidden(!rangeMatches || !(acct.totalTokens > 0 || acct.calls > 0));
-      const dateSpan = formatDateSpanBadge(rangeInfo.startMs, rangeInfo.endMs);
       const locale = i18nStore.getState().locale;
       const renderTuple = [
         locale,
@@ -659,7 +660,7 @@ export const ConsumptionView = defineComponent({
         slice.modelDisplayMode,
         slice.showUpstreamModel,
         slice.orchestratorIdMode,
-        dateSpan,
+        rangeInfo.startMs, rangeInfo.endMs,
         preset?.label || rangeInfo.label,
         acct,
         cons.trendSeries,
@@ -672,12 +673,11 @@ export const ConsumptionView = defineComponent({
         cons,
         acct,
         rangeInfo,
-        dateSpan,
       });
       lastRenderedTuple = renderTuple;
     }
 
-    function drawConsumptionData(slice, { cons, acct, rangeInfo, dateSpan }) {
+    function drawConsumptionData(slice, { cons, acct, rangeInfo }) {
       const localeSig = i18nStore.getState().locale;
       const displaySettings = {
         modelDisplayMode: normalizeModelDisplayMode(
@@ -703,8 +703,11 @@ export const ConsumptionView = defineComponent({
       for (const model of models) model.displayTitle = modelSourceTitle(model);
 
       // 1. 同步用量概览矩阵（4 列核心指标 + Token 构成小字 + 底部 4 段比例条）
-      patchText(dateSpanBadge, t('cons.scope')+' · '+dateSpan);
-      patchAttr(dateSpanBadge, 'title', t('cons.scope'));
+      const dates=usageDateLabels(rangeInfo);
+      patchText(dateLabel,dates.label);
+      patchText(dateCompact,dates.compact);
+      patchAttr(dateSpanBadge,'title',t('cons.scope')+' · '+dates.title);
+      patchAttr(dateSpanBadge,'aria-label',dates.title);
       const totalTokens = Number(acct.totalTokens || 0);
       const inputTokens = Number(acct.inputTokens || 0);
       const cacheTokens = Number(acct.cacheReadTokens || 0);

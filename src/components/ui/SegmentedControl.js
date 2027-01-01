@@ -226,6 +226,7 @@ export const SegmentedControl = defineComponent({
 
         const active = opt.value === modelValue;
         patchText(btn, opt.label);
+        patchAttr(btn, 'data-label', opt.label);
         patchClasses(btn, { 'is-active': active });
         patchAttr(btn, 'aria-pressed', active ? 'true' : 'false');
         patchAttr(btn, 'data-seg-value', opt.value);

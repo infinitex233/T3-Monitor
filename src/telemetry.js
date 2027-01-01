@@ -1,7 +1,7 @@
 import { speedMetric, summarizeSpeed, summarizeTtft, MEASUREMENT_VERSION } from '../trajectory-metrics.mjs';
 import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
 import { modelParts, requestNames, runEffort } from '../shared/model-identity.mjs';
-import { contextWindow } from './context.js';
+import { contextWindow, matchesWindow } from './context.js';
 import { estimate, identify, priceUsageBucket } from './pricing.js';
 
 // T3 provider turns and context snapshots have different scopes. A context
@@ -82,7 +82,9 @@ export function validTurns(p, agent, coverage) {
 function childProjection(id,host,local) {
   if (!local?.length) return host;
   const thread={id,activeProviderThreadId:local[0].activeProviderThreadId,...host?.thread};
-  if (!host) return {thread,providerTurns:local};
+  const coldResetAt=thread.activeProviderThreadId===local[0].activeProviderThreadId
+    ? local[0].contextResetAt : undefined;
+  if (!host) return {thread,providerTurns:local,coldResetAt};
   const rollback=host.runs?.some(r=>r.status==='rolled_back');
   const known=new Map(local.map(t=>[t.id,t]));
   const merged=new Map();
@@ -95,7 +97,7 @@ function childProjection(id,host,local) {
     merged.set(t.id,prior ? {...prior,...t,tokenUsage:t.tokenUsage ?? prior.tokenUsage,
       turnTokenUsage:t.turnTokenUsage ?? prior.turnTokenUsage} : t);
   }
-  return {...host,thread,providerTurns:[...merged.values()].sort((a,b)=>time(a.startedAt)-time(b.startedAt))};
+  return {...host,thread,coldResetAt,providerTurns:[...merged.values()].sort((a,b)=>time(a.startedAt)-time(b.startedAt))};
 }
 
 // Only retire a live subscription when the collector can reproduce the host's
@@ -109,6 +111,15 @@ export function childSnapshotReady(host,local,agent) {
   const coldTurns=validTurns({providerTurns:local},agent);
   const byId=new Map(coldTurns.map(t=>[t.id,t]));
   if (turns.length!==byId.size) return false;
+  const active=host.thread?.activeProviderThreadId;
+  const resetAt=compactionTime(host,active ?? local[0].activeProviderThreadId);
+  if (resetAt!=null && resetAt!==local[0].contextResetAt) return false;
+  const usage=active && host.providerThreads?.find?.(t=>t.id===active)?.contextUsage;
+  const dimensions=['usedTokens','maxTokens','inputTokens','cachedInputTokens','outputTokens'];
+  if (usage?.usedTokens!=null) {
+    const cold=coldTurns.findLast(t=>t.providerThreadId===active)?.providerContext;
+    if (dimensions.some(k=>usage[k]!=null && usage[k]!==cold?.[k])) return false;
+  }
   const runs=new Map(host.runs?.map(r=>[r.id,r.modelSelection]));
   const attempts=new Map(host.attempts?.map(a=>[a.id,a.runId]));
   return turns.every(t=>{
@@ -120,8 +131,7 @@ export function childSnapshotReady(host,local,agent) {
     const effort=runEffort(selected);
     if ((model && cold.model!==model) || (selected?.model && selected.model!==cold.selectedModel) ||
         (effort && effort!==cold.effort) || (t.providerThreadId && t.providerThreadId!==cold.providerThreadId)) return false;
-    if (['usedTokens','maxTokens','inputTokens','cachedInputTokens','outputTokens']
-      .some(k=>t.tokenUsage?.[k]!=null && cold.tokenUsage?.[k]!==t.tokenUsage[k])) return false;
+    if (dimensions.some(k=>t.tokenUsage?.[k]!=null && cold.tokenUsage?.[k]!==t.tokenUsage[k])) return false;
     if (t.turnTokenUsage?.usageStatus!=='complete') return true;
     return ['usageStatus','inputTokens','outputTokens','cachedInputTokens','reasoningTokens','cacheCreationTokens']
       .every(k=>t.turnTokenUsage[k]==null || t.turnTokenUsage[k]===cold.turnTokenUsage?.[k]);
@@ -175,16 +185,24 @@ function requestSteps(turn, records, cascadeId, model, selection) {
   return rows;
 }
 
-function contextRecords(projection, turn, records) {
-  if (!records?.length) return [];
+function compactionTime(projection,providerThreadId) {
   const compacted=projection.turnItems?.findLast(entry=>{
     const item=entry.item ?? entry;
-    return item.type==='compaction' && item.status==='completed' &&
-      (!item.providerThreadId || item.providerThreadId===turn.providerThreadId);
+    return (item.type==='compaction' || item.type==='context_compaction') && item.status==='completed' &&
+      (!item.providerThreadId || !providerThreadId || item.providerThreadId===providerThreadId);
   });
   const item=compacted?.item ?? compacted;
-  if (!item) return records;
-  const resetAt=time(item.completedAt ?? item.updatedAt);
+  return item ? time(item.completedAt ?? item.updatedAt) : undefined;
+}
+
+function contextRecords(projection, turn, records) {
+  if (!records?.length) return [];
+  const reset=records.findLastIndex(r=>r.contextReset || r.isCompactionStep);
+  if (reset>=0) records=records.slice(reset+1);
+  if (!records.length) return [];
+  const host=compactionTime(projection,turn.providerThreadId),cold=projection.coldResetAt;
+  if (host==null && cold==null) return records;
+  const resetAt=host===0 || cold===0 ? 0 : Math.max(host ?? 0,cold ?? 0);
   if (!resetAt) return [];
   return records[0].createdAtMs>=resetAt ? records : records.filter(r=>r.createdAtMs>=resetAt);
 }
@@ -198,7 +216,7 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
   const history=requests.$history;
   const before=history?.[0]?.beforeTurn;
   if (p && history?.length && (before ? before===turns[0]?.id : !turns.length))
-    turns.unshift({id:'$history',status:'completed'});
+    turns.unshift({id:'$history',status:'completed',providerThreadId:history[0].historyProviderId});
   const steps=[],samples=[];
   const selections=new Map(p?.runs?.map(r=>[r.id,r.modelSelection]));
   const byAttempt=new Map(p?.attempts?.map(a=>[a.id,selections.get(a.runId)]));
@@ -228,11 +246,22 @@ function agentConversation({thread,threadId,projection,context,requests={},direc
   const isRunning=agent?.isRunning ?? !!(thread?.isRunning || ['preparing','starting','running','waiting'].includes(thread?.activityRunStatus || thread?.status) ||
     turns.some(t=>t.status==='running') || thread?.latestRun?.status==='running');
   const lastContext=measuredTurn?.tokenUsage;
-  const ctx=p ? context?.usedTokens != null && context.usedTokens===lastContext?.usedTokens
-    ? {...lastContext,...context} : context ?? lastContext : null;
+  // Selected threads and children don't receive ChatView's context prop.
+  // A provider snapshot may lag a measured turn, so prefer the latter.
+  const activeId=p?.thread?.activeProviderThreadId;
+  const providerContext=activeId && contextTurn && !coverage.removed.size && !coverage.uncertain
+    ? p.providerThreads?.find?.(t=>t.id===activeId)?.contextUsage ?? contextTurn.providerContext : null;
+  const latestVerified=measuredTurn && measuredTurn!==contextTurn && contextTurn.status==='completed' &&
+    reconciled && providerContext?.usedTokens!=null &&
+    matchesWindow(providerContext,contextRecords(p,contextTurn,requests[contextTurn.id]).at(-1));
+  const fallback=latestVerified ? providerContext : lastContext ?? providerContext;
+  let ctx=p ? context : null;
+  if (fallback && (ctx?.usedTokens==null || ctx.usedTokens===fallback.usedTokens))
+    ctx={...fallback,...ctx,usedTokens:fallback.usedTokens};
   // A newly opened turn may still show the preceding turn's exact window.
   // Never borrow a breakdown from another provider or from the billing sort.
-  const owner=measuredTurn && ctx?.usedTokens===lastContext.usedTokens
+  const owner=measuredTurn && ctx?.usedTokens===lastContext.usedTokens &&
+    !(latestVerified && ctx.usedTokens===providerContext.usedTokens)
     ? measuredTurn : contextTurn;
   const records=owner && (reconciled || ctx?.usedTokens!=null)
     ? contextRecords(p,owner,requests[owner.id]) : [];

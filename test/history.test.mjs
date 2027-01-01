@@ -33,7 +33,7 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   const start=Date.parse('2026-12-01T00:00:00Z');
   const line=(ms,type,payload)=>JSON.stringify({type,timestamp:new Date(start+ms).toISOString(),payload});
   const data=['old','new'].flatMap((turn_id,i)=>[
-    line(10000*i,'event_msg',{type:'task_started',turn_id}),
+    line(10000*i,'event_msg',{type:'task_started',turn_id,model_context_window:1000}),
     line(10000*i+100,'turn_context',{turn_id,model:'auto/gpt-6.3-astra',effort:i?'high':'low'}),
     line(10000*i+200,'response_item',{type:'message',role:'user',content:'never save me'}),
     line(10000*i+4000,'token_usage_record',{turn_id,response_id:turn_id,model:'gpt-6.3-astra',
@@ -55,6 +55,21 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   update();
   assert.equal(read('index').a.stepCount,2);
   assert.ok(!JSON.stringify(read(hash('a'))).includes('never save me'));
+  db.exec(`INSERT INTO orchestration_v2_projection_provider_threads VALUES ('pt','codex','{"nativeThreadRef":{"nativeId":"abc"}}');
+    UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.activeProviderThreadId','pt')`);
+  const imported=(activeProviderThreadId='pt')=>conversation({threadId:'a',requests:read(hash('a')),
+    projection:{thread:{id:'a',activeProviderThreadId},providerTurns:[]}});
+  update();
+  assert.equal(imported().contextUsedPct,17);
+  assert.equal(imported().context.assistantTokens,70);
+  assert.ok(imported().context.userInputTokens>0);
+  assert.equal(imported().totalTokens,340);
+  assert.equal(imported('other').context.totalTokens,null);
+  assert.ok(!JSON.stringify(read(hash('a'))).includes('abc'));
+  db.exec("UPDATE orchestration_v2_projection_provider_threads SET payload_json='{}'");
+  update();
+  assert.equal(imported().context.totalTokens,null);
+  db.exec(`UPDATE orchestration_v2_projection_provider_threads SET payload_json='{"nativeThreadRef":{"nativeId":"abc"}}'`);
   provider.exec('UPDATE threads SET tokens_used=999');
   update();
   assert.equal(read('index').a.native,false);
@@ -63,12 +78,12 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   assert.equal(update().failed,0);
   assert.equal(read('index').a.legacyTurns,2);
   provider.exec('UPDATE threads SET tokens_used=340');
-  db.exec(`INSERT INTO orchestration_v2_projection_provider_threads VALUES ('pt','codex','{"nativeThreadRef":{"nativeId":"abc"}}');
-    INSERT INTO orchestration_v2_projection_provider_turns VALUES ('a','v2','completed','2026-12-01T00:00:05Z','2026-12-01T00:00:14Z',
+  db.exec(`INSERT INTO orchestration_v2_projection_provider_turns VALUES ('a','v2','completed','2026-12-01T00:00:05Z','2026-12-01T00:00:14Z',
     '{"nativeTurnRef":{"nativeId":"new"},"turnTokenUsage":{"usageStatus":"complete","inputTokens":100,"outputTokens":70,"cachedInputTokens":15}}','pt','run')`);
   assert.equal(update().failed,0);
   assert.equal(read('index').a.stepCount,2);
   assert.equal(read(hash('a')).$history.length,1);
+  assert.equal(read(hash('a')).$history[0].historyProviderId,undefined);
   assert.equal(read(hash('a')).v2[0].nativeTtftSec,null);
   store.record('abc',{start,end:start+5400,ttft:1000,input:100,cache:15,output:70});
   store.record('abc',{start:start+10000,end:start+14000,ttft:1300,input:100,cache:15,output:70});
@@ -169,6 +184,18 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   assert.equal(restored.recentSteps[0].modelShort,'6.3-astra high');
   assert.equal(restored.recentSteps[0].modelUpstream,'auto/gpt-6.3-astra');
   assert.ok(!JSON.stringify(cold).includes('hidden'));
+  db.exec(`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.activeProviderThreadId','ptx') WHERE thread_id='child';
+    UPDATE orchestration_v2_projection_provider_threads SET payload_json='{"contextUsage":{"usedTokens":333,"maxTokens":1000,"private":"hidden"}}' WHERE provider_thread_id='ptx';
+    UPDATE orchestration_v2_projection_provider_turns SET payload_json=json_remove(payload_json,'$.tokenUsage') WHERE thread_id='child'`);
+  update();
+  const child=read(hash('child'));
+  assert.equal(conversation({threadId:'child',requests:child}).contextUsedPct,33.3);
+  assert.ok(!JSON.stringify(child).includes('hidden'));
+  db.exec(`CREATE TABLE orchestration_v2_projection_turn_items(thread_id,type,status,provider_thread_id,ordinal,updated_at,payload_json);
+    INSERT INTO orchestration_v2_projection_turn_items VALUES('child','compaction','completed','ptx',1,'2026-12-01T00:00:35Z','{}');
+    INSERT INTO orchestration_v2_projection_turn_items VALUES('child','compaction','completed','other',2,'2026-12-01T00:00:50Z','{}')`);
+  update();
+  assert.equal(read(hash('child')).$turns[0].contextResetAt,start+35000);
   db.exec("UPDATE orchestration_v2_projection_threads SET archived_at='now'");
   update();
   assert.deepEqual(read('index'),{});

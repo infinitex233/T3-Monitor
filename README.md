@@ -24,6 +24,10 @@ The first managed session starts collection. Opening the desktop alone may leave
 
 The build discovers the installed ChatView and checks its structure. It has no version allowlist or fixed asset digest. The collector checks the archive timestamp and size for updates, including between restarts. It stages the new client separately and preserves the existing frontend on build errors. If integration points cannot be identified unambiguously, the build keeps the native client and reports exit code 2. Future layout or database changes can require an adapter update.
 
+## Manual plugin updates
+
+In **Settings → Data & Maintenance**, select **Check Updates**. A second click installs the offered version. The managed collector uses Git to check the official HTTPS origin’s main branch and compares the numeric package version. Installation requires a clean main checkout and a fast-forward. If the build fails after the fast-forward, the previous frontend stays available and another check offers a rebuild. Reload the frontend after installation. Restart the managed MCP service when idle to load changes to the watcher itself.
+
 ## Measurement sources
 
 - T3 provides the session directory, provider turns, context limit and environment-wide usage summary. The collector reads local, non-archived provider turns. It never adds context usage to billed tokens. The Usage tab respects T3 permissions, scope and reported costs.
@@ -36,6 +40,7 @@ The build discovers the installed ChatView and checks its structure. It has no v
 - Prior numerical timings can migrate from existing snapshots if the turn, request position, model, token counts and completion time agree.
 - The built-in receiver matches stream observations by session, input, cache, output and completion time. Ambiguous matches are ignored. First content is the first observed text or tool argument delta. Earlier reasoning can start the decode window. If reasoning is hidden, only answer tokens count toward observed decode speed. Unreliable rates stay blank. Without stream telemetry a completed turn can supply first-request latency and rollout items may provide a speed observation.
 - Local context estimates use instructions, tools, messages, tool results and post-compaction history. UTF-8 length estimates are reconciled to the reported input. The latest output is counted once. While local records catch up within a running Codex turn, the last input breakdown stays visible and input growth is marked Pending. Missing data can remain unclassified. Cache hits stay in usage metrics. Base64 image content is excluded from text counts.
+- Imported Codex history can restore the last request and its reported window limit when the active provider session matches. For Antigravity, a smaller prompt breakdown must match the request step and token counters. The difference from T3’s total stays unclassified.
 - Override data locations with **T3_USERDATA_DIR**, **CODEX_HOME** and **T3_MONITOR_DATA_DIR**. The monitor keeps its own SQLite database and private receiver path in the **t3-monitor** subdirectory of T3 user data, outside the web frontend.
 
 ## Privacy and tests

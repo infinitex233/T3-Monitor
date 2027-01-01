@@ -9,6 +9,7 @@ import { listen } from '../backend/otel.mjs';
 import { acquire } from './lock.mjs';
 import { dataDir, measurements } from '../backend/measurements.mjs';
 import { Worker } from 'node:worker_threads';
+import { createUpdater } from './update.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const marker=path.join(root,'dist','.t3-monitor');
 const resources=path.join(process.env.LOCALAPPDATA || '', 'Programs','t3code','resources');
@@ -66,7 +67,8 @@ function start() {
       return;
     }
     if (once) return ready();
-    server=listen({record(id,row) {store.record(id,row);pending=true;}});
+    const update=createUpdater(root,resources);
+    server=listen({record(id,row) {store.record(id,row);pending=true;}},undefined,update);
     server.once('listening',ready);
     server.once('error',retry);
   } catch (error) { retry(error); }

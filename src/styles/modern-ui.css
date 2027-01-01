@@ -238,17 +238,6 @@ html[data-standalone="true"][data-modern-ui="true"] .app-shell {
   column-gap: 8px;
 }
 
-[data-modern-ui="true"] .cons-overview-head .cons-overview-title {
-  flex: 1 0 auto;
-  min-width: max-content;
-}
-
-[data-modern-ui="true"] .cons-overview-controls {
-  flex: 0 1 auto;
-  max-width: 100%;
-  margin-left: auto;
-}
-
 [data-modern-ui="true"] .cons-overview-head .segmented {
   --seg-pad: 2px;
   padding: 2px;

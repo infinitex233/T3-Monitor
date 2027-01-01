@@ -101,7 +101,7 @@ export function formatTokensPrecise(num) {
   return String(Math.round(n));
 }
 
-export function formatDateSpanBadge(startMs, endMs) {
+export function formatDateSpanBadge(startMs, endMs, { omitYear = false } = {}) {
   const s = startMs && Number.isFinite(startMs) ? new Date(startMs) : new Date();
   const e = endMs && Number.isFinite(endMs) ? new Date(endMs) : new Date();
   const sameYear = s.getFullYear() === e.getFullYear();
@@ -111,7 +111,7 @@ export function formatDateSpanBadge(startMs, endMs) {
   if (isEnglishLocale()) {
     const sMon = EN_MONTH_SHORT[s.getMonth()] || '';
     const eMon = EN_MONTH_SHORT[e.getMonth()] || '';
-    if (!sameYear) {
+    if (!sameYear && !omitYear) {
       return `${sMon} ${s.getDate()}, ${s.getFullYear()} ~ ${eMon} ${e.getDate()}, ${e.getFullYear()}`;
     }
     if (sameDay) {
@@ -123,7 +123,7 @@ export function formatDateSpanBadge(startMs, endMs) {
     return `${sMon} ${s.getDate()} ~ ${eMon} ${e.getDate()}`;
   }
 
-  if (!sameYear) {
+  if (!sameYear && !omitYear) {
     return `${s.getFullYear()}年${s.getMonth() + 1}月${s.getDate()}日 ~ ${e.getFullYear()}年${e.getMonth() + 1}月${e.getDate()}日`;
   }
   if (sameDay) {
@@ -133,6 +133,22 @@ export function formatDateSpanBadge(startMs, endMs) {
     return `${s.getMonth() + 1}月${s.getDate()}日 ~ ${e.getDate()}日`;
   }
   return `${s.getMonth() + 1}月${s.getDate()}日 ~ ${e.getMonth() + 1}月${e.getDate()}日`;
+}
+
+// The usage header has a fixed amount of room. Keep chart and export dates independent.
+export function usageDateLabels({key,startMs,endMs}) {
+  const end=key==='custom' ? Math.max(startMs,endMs-1) : endMs;
+  const a=new Date(startMs), b=new Date(end);
+  const pad=n=>String(n).padStart(2,'0');
+  const years=(key==='all' || key==='custom') && a.getFullYear()!==b.getFullYear();
+  const short=d=>[...(years?[pad(d.getFullYear()%100)]:[]),pad(d.getMonth()+1),pad(d.getDate())].join('/');
+  const full=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());
+  const compact=short(a)===short(b) && !years ? short(a) : short(a)+' – '+short(b);
+  return {
+    label:years ? short(a)+' ~ '+short(b) : formatDateSpanBadge(startMs,end,{omitYear:true}),
+    compact:years ? short(a)+'–'+short(b) : compact,
+    title:full(a)+' ~ '+full(b),
+  };
 }
 
 export function formatTrendSlotFullLabel(slot, { locale, showFullYear = false } = {}) {

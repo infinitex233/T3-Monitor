@@ -14,7 +14,7 @@ const repo=fileURLToPath(new URL('../',import.meta.url));
 test('unknown frontend falls back to native and a damaged update preserves it',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'monitor-update-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  for (const name of ['scripts','shared','src','backend','trajectory-metrics.mjs','LICENSE','third-party'])
+  for (const name of ['scripts','shared','src','backend','trajectory-metrics.mjs','LICENSE','third-party','package.json'])
     fs.cpSync(path.join(repo,name),path.join(root,name),{recursive:true});
   const parts=[];
   let offset=0;
@@ -44,6 +44,9 @@ test('unknown frontend falls back to native and a damaged update preserves it',t
     assert.equal(fs.existsSync(path.join(root,'.work','staged')),false);
   } finally { active.close(); }
   assert.equal(run().status,2);
+  assert.equal(fs.readFileSync(native,'utf8'),html);
+  const strict=spawnSync(process.execPath,['scripts/build.mjs',root,'--require-monitor'],{cwd:root});
+  assert.equal(strict.status,2);
   assert.equal(fs.readFileSync(native,'utf8'),html);
   assert.deepEqual(fs.readFileSync(path.join(root,'dist','LICENSE')),fs.readFileSync(path.join(repo,'LICENSE')));
   assert.deepEqual(fs.readFileSync(path.join(root,'dist','LICENSE-T3')),

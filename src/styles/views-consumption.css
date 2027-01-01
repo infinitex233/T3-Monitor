@@ -14,13 +14,25 @@
 }
 
 .cons-overview-title {
+  container: usage-date / inline-size;
+  flex: 1 0 10.5em;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
+.cons-overview-head .cons-overview-title > [role="status"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .cons-overview-controls {
+  flex: 0 0 auto;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -30,6 +42,26 @@
 
 .cons-overview-head .segmented {
   gap: 1px;
+}
+
+/* Keep the same footprint even when export is unavailable or the active label changes. */
+.cons-export-slot {
+  display: inline-flex;
+  flex: 0 0 24px;
+  min-height: 24px;
+}
+
+.cons-overview-head .segmented .seg-btn {
+  display: inline-grid;
+  gap: 0;
+}
+
+.cons-overview-head .seg-btn::after {
+  content: attr(data-label);
+  font-weight: 600;
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
 }
 
 .cons-overview-head .seg-btn {
@@ -48,12 +80,19 @@
 }
 
 .cons-badge {
+  white-space: nowrap;
   font-size: var(--fs-md);
   font-weight: 500;
   padding: 0;
   background: transparent;
   border: none;
   color: var(--text-secondary);
+}
+
+.cons-date-compact { display: none; }
+@container usage-date (max-width: 12em) {
+  .cons-date-label { display: none; }
+  .cons-date-compact { display: inline; }
 }
 
 .cons-box {

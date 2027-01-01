@@ -9,6 +9,27 @@ import { buildCapsuleSlotContext } from '../src/components/widgets/CapsuleBarWid
 import { buildConsumptionMarkdownReport, buildConsumptionXlsx, buildStepsXlsx } from '../src/core/reportExporter.js';
 import { normalizeWindowMountMode } from '../shared/settings-normalization.mjs';
 import { integrate } from '../scripts/host.mjs';
+import { usageDateLabels,formatDateSpanBadge } from '../src/core/formatters.js';
+import { i18nStore,setI18nLanguage } from '../src/i18n/index.js';
+
+test('usage header shortens relative dates and keeps exact custom boundaries and chart years',t=>{
+  const prior=i18nStore.getState().language;
+  t.after(()=>setI18nLanguage(prior));
+  const startMs=+new Date(2026,11,31,12,34),endMs=+new Date(2027,0,1,12,34);
+  const labels=(key,end=endMs)=>usageDateLabels({key,startMs,endMs:end});
+  setI18nLanguage('zh-CN');
+  for(const key of ['24h','7d','14d','30d']){
+    assert.equal(labels(key).label,'12月31日 ~ 1月1日');
+    assert.equal(labels(key).title,'2026-12-31 12:34 ~ 2027-01-01 12:34');
+  }
+  assert.equal(labels('all').label,'26/12/31 ~ 27/01/01');
+  assert.equal(labels('custom').compact,'26/12/31–27/01/01');
+  assert.equal(labels('custom',+new Date(2027,0,1)).label,'12月31日');
+  assert.match(formatDateSpanBadge(startMs,endMs),/2026.*2027/);
+  setI18nLanguage('en-US');
+  assert.equal(labels('24h').label,'Dec 31 ~ Jan 1');
+  assert.equal(labels('today',startMs).label,'Dec 31');
+});
 
 const usage = {usageStatus:'complete', inputTokens:1000, cachedInputTokens:600, outputTokens:100,
   reasoningTokens:40, models:['auto/gpt-6.3-astra']};
