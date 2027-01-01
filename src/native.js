@@ -16,13 +16,18 @@ export function retryMatcher(changed) {
     if (!local?.length || !host?.providerTurns?.length) return host;
     let index=ledgers.get(local);
     if (!index) {
-      const known=new Set(),keys=new Map();
+      const known=new Set(),keys=new Map(),withSession=new Set();
       for (const t of local) {
         known.add(t.id);
         for (const id of t.duplicateIds || []) known.add(id);
-        for (const key of t.matchKeys || []) keys.set(key,t.id);
+        const id=t.ledgerId ?? t.id;
+        for (const key of t.matchKeys || []) {
+          // Never arbitrarily choose between distinct sessions on one provider.
+          keys.set(key,keys.has(key) && keys.get(key)!==id ? null : id);
+          if (t.matchKeys.length>1) withSession.add(key);
+        }
       }
-      index={known,keys,lookups:new Map()};
+      index={known,keys,withSession,lookups:new Map()};
       ledgers.set(local,index);
     }
     if (!index.keys.size || host.providerTurns.every(t=>index.known.has(t.id))) return host;
@@ -31,13 +36,18 @@ export function retryMatcher(changed) {
     let retryPending=false;
     for (const t of host.providerTurns) {
       const session=t.nativeThreadRef?.nativeId || sessions.get(t.providerThreadId);
-      const key=!index.known.has(t.id) && turnMatchKeys(host.thread.id,t.providerThreadId,
-        session,t.nativeTurnRef?.nativeId)[0];
-      if (!key) { providerTurns.push(t);continue; }
+      const candidates=index.known.has(t.id) ? [] : turnMatchKeys(host.thread.id,t.providerThreadId,
+        session,t.nativeTurnRef?.nativeId);
+      if (!candidates.length) { providerTurns.push(t);continue; }
+      const key=JSON.stringify(candidates);
       if (!index.lookups.has(key)) {
         index.lookups.set(key,undefined);
-        digest(key).then(value=>{
-          index.lookups.set(key,index.keys.get(value) ?? null);
+        Promise.all(candidates.map(digest)).then(([primary,fallback])=>{
+          // When both sides know the native session, a conflicting session
+          // cannot be overridden by the weaker provider-thread identity.
+          const match=index.keys.get(primary) ?? (fallback && !index.withSession.has(fallback)
+            ? index.keys.get(fallback) : null);
+          index.lookups.set(key,match ?? null);
           changed();
         }).catch(()=>{ /* Keep uncertain totals hidden until the collector catches up. */ });
       }

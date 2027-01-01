@@ -1,5 +1,5 @@
 import { speedMetric, summarizeSpeed, summarizeTtft, MEASUREMENT_VERSION } from '../trajectory-metrics.mjs';
-import { reconciles, distinctTurns } from '../shared/reconcile.mjs';
+import { reconciles, distinctTurns, providerSessions } from '../shared/reconcile.mjs';
 import { modelParts, requestNames, runEffort } from '../shared/model-identity.mjs';
 import { contextWindow, matchesWindow } from './context.js';
 import { estimate, identify, priceUsageBucket } from './pricing.js';
@@ -40,13 +40,25 @@ function activity(thread, projection, start, waitingApproval = !!(thread?.pendin
     detail:thread?.modelSelection?.model,signature:actionKey+':'+start};
 }
 
+function preferFinalBill(next,prior) {
+  const complete=t=>t.turnTokenUsage?.usageStatus==='complete';
+  if (complete(next)!==complete(prior)) return complete(next);
+  const newer=time(next.startedAt)-time(prior.startedAt) ||
+    time(next.completedAt)-time(prior.completedAt);
+  if (newer) return newer>0;
+  if (!!next.live!==!!prior.live) return !!next.live;
+  // Host turns without timestamps retain projection order. In a local group
+  // the collector has already placed its chosen bill first.
+  return !next.ledgerId;
+}
+
 export function validTurns(p, agent, coverage) {
   const rolled = new Set(p?.runs?.filter(r => r.status === 'rolled_back').map(r => r.id));
   const runs = new Map(p?.attempts?.map(a => [a.id, a.runId]));
   const linked = agent?.excludedTasks && new Map(p?.runs?.map(r=>[r.id,r]));
   const seen = new Set();
-  const sessions=new Map(Array.isArray(p?.providerThreads) ?
-    p.providerThreads.map(t=>[t.id,t.nativeThreadRef?.nativeId]) : []);
+  const sessions=providerSessions(Array.isArray(p?.providerThreads) ? p.providerThreads : [],
+    t=>t.nativeThreadRef?.nativeId,t=>t.id);
   const turns=(p?.providerTurns || []).filter(turn=>{
     const runId=runs.get(turn.runAttemptId) ?? turn.runId;
     if (seen.has(turn.id)) return false;
@@ -72,18 +84,15 @@ export function validTurns(p, agent, coverage) {
   });
   // Filter each attempt by its own run before folding retries. A rolled-back
   // attempt cannot remove the indexed request count of a surviving sibling.
-  const winners=distinctTurns(turns,t=>t.ledgerId ?? t.id,(next,prior)=>{
-    const complete=t=>t.turnTokenUsage?.usageStatus==='complete';
-    if (complete(next)!==complete(prior)) return complete(next);
-    const newer=time(next.startedAt)-time(prior.startedAt);
-    return newer ? newer>0 : !!next.live && !prior.live;
-  });
+  const winners=distinctTurns(turns,t=>t.ledgerId ?? t.id,preferFinalBill);
   if (coverage?.removed.size) for (const t of winners) coverage.removed.delete(t.ledgerId ?? t.id);
+  const inferred=providerSessions(winners,t=>t.nativeThreadRef?.nativeId);
   return distinctTurns(winners,t=>{
-    const session=t.nativeThreadRef?.nativeId || sessions.get(t.providerThreadId) || t.providerThreadId;
+    const session=t.nativeThreadRef?.nativeId || sessions.get(t.providerThreadId) || inferred.get(t.providerThreadId);
     const turn=t.nativeTurnRef?.nativeId;
-    return session && turn && JSON.stringify([session,turn]);
-  });
+    return (session || t.providerThreadId) && turn &&
+      JSON.stringify([session?'session':'provider',session || t.providerThreadId,turn]);
+  },preferFinalBill);
 }
 
 // The host can page in only a suffix. Join by T3 turn ID before applying the
@@ -107,10 +116,10 @@ function mergedProjection(id,host,local) {
   }
   for (const t of host.providerTurns || []) {
     const ledgerId=t.ledgerId ?? aliases.get(t.id);
-    const prior=known.get(ledgerId ?? t.id);
+    const prior=known.get(t.id) ?? known.get(ledgerId);
     if (!prior) { merged.set(t.id,t);continue; }
     // Aliases share billing evidence but not attempt ownership or rollback state.
-    const base=ledgerId ? {ledgerId,model:prior.model,status:prior.status,startedAt:prior.startedAt,
+    const base=prior.id!==t.id ? {ledgerId,model:prior.model,status:prior.status,startedAt:prior.startedAt,
       providerThreadId:prior.providerThreadId,providerContext:prior.providerContext} : prior;
     let usage=t.turnTokenUsage ?? prior.turnTokenUsage;
     if (prior.turnTokenUsage?.multiModel && !usage?.models?.length) usage={...usage,multiModel:true};
@@ -122,13 +131,13 @@ function mergedProjection(id,host,local) {
 // Only retire a live subscription when the collector can reproduce the host's
 // final accounting, including removals. A matching number of turns is insufficient.
 export function childSnapshotReady(host,local,agent) {
-  if (host?.retryPending || !local?.length || local.some(t=>t.status==='running')) return false;
+  if (host?.retryPending || !local?.length || local.some(t=>!t.ledgerId && t.status==='running')) return false;
   if (agent?.excludedTasks && local.some(t=>!t.delegatedTaskId && t.runOrdinal!==1)) return false;
   if (!host) return true;
   if (host.thread?.activeProviderThreadId && host.thread.activeProviderThreadId!==local[0].activeProviderThreadId) return false;
   const turns=validTurns(mergedProjection(host.thread.id,host,local),agent);
   const coldTurns=validTurns({providerTurns:local},agent);
-  const byId=new Map(coldTurns.map(t=>[t.id,t]));
+  const byId=new Map(coldTurns.map(t=>[t.ledgerId ?? t.id,t]));
   if (turns.length!==byId.size) return false;
   const active=host.thread?.activeProviderThreadId;
   const resetAt=compactionTime(host,active ?? local[0].activeProviderThreadId);

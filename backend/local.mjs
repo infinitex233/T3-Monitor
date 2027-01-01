@@ -10,7 +10,7 @@ import { readLocalSqliteTrajectory } from './cli-sqlite-reader.mjs';
 import { measurements, hash } from './measurements.mjs';
 import { agyRequest, agyRequests, codexReader } from './requests.mjs';
 import { importedThreads, claudeFiles, claudeReader, claudeRows, codexPath, usageArchive, matchesHostUsage } from './history.mjs';
-import { reconciles, distinctTurns, turnMatchKeys } from '../shared/reconcile.mjs';
+import { reconciles, distinctTurns, turnMatchKeys, providerSessions } from '../shared/reconcile.mjs';
 import { runEffort } from '../shared/model-identity.mjs';
 
 const home = os.homedir();
@@ -114,7 +114,9 @@ function turnLedger(turns) {
     return result;
   };
   const active=turns.findLast(t=>!t.imported && t.providerThreadId===t.activeProviderThreadId);
-  return turns.filter(t=>!t.imported).map((t,i)=>{
+  // Retain each attempt's own counters and ownership. Only the winner has
+  // request rows, but a later rollback may select an older attempt instead.
+  return turns.filter(t=>!t.imported).flatMap(t=>[t,...(t.aliases || [])]).map((t,i)=>{
     const usage=JSON.parse(t.usage || '{}');
     const models=Array.isArray(usage?.models) ? usage.models : [];
     const model=models.length>1?'—':t.model || models[0];
@@ -126,10 +128,11 @@ function turnLedger(turns) {
       runAttemptId:t.attemptId,runId:t.runId,delegatedTaskId:t.taskId ?? undefined,
       runOrdinal:t.runOrdinal,selectedModel,effort:t.effort,
       model:typeof model==='string' ? model : undefined,
-      duplicateIds:t.duplicateIds,
+      ledgerId:t.ledgerId,
       matchKeys:turnMatchKeys(t.tid,t.providerThreadId,t.session,t.turn).map(hash),
       tokenUsage:counters(JSON.parse(t.turnContext || '{}')),
-      providerContext:t===active && t.providerContext ? counters(JSON.parse(t.providerContext)) : undefined,
+      providerContext:active && (t.ledgerId ?? t.id)===active.id && t.providerThreadId===active.providerThreadId &&
+        t.providerContext ? counters(JSON.parse(t.providerContext)) : undefined,
       turnTokenUsage:{...counters(usage),multiModel:models.length>1 || undefined,
         usageStatus:usage?.usageStatus==='complete'?'complete':'partial'}};
   });
@@ -181,7 +184,12 @@ export function collector(output = local,store=measurements()) {
         nextClaude.set(r.session,r);
       }
       const eligible=raw.filter(r=>!r.excluded);
-      const nativeKey=r=>r.session && r.turn && JSON.stringify([r.tid,r.driver,r.session,r.turn]);
+      const sessions=providerSessions(eligible,r=>r.session);
+      const nativeKey=r=>{
+        const session=r.session || sessions.get(r.providerThreadId);
+        return r.turn && (session || r.providerThreadId) &&
+          JSON.stringify([r.tid,r.driver,session?'session':'provider',session || r.providerThreadId,r.turn]);
+      };
       // Keep the original ID for identical references. A later final bill
       // must also win after the host has paged both attempts out of view.
       const rows=distinctTurns(eligible,nativeKey,(next,prior)=>next.usage!==prior.usage &&
@@ -192,7 +200,7 @@ export function collector(output = local,store=measurements()) {
         const canonical=new Map(rows.map(r=>[nativeKey(r),r]));
         for (const r of eligible) {
           const key=nativeKey(r),keep=key && canonical.get(key);
-          if (keep && keep!==r) (keep.duplicateIds??=[]).push(r.id);
+          if (keep && keep!==r) (keep.aliases??=[]).push({...r,ledgerId:keep.id});
         }
       }
       try { rows.push(...importedThreads(database,rows)); }
@@ -244,7 +252,7 @@ export function collector(output = local,store=measurements()) {
           const item=reset.get(tid,first.activeProviderThreadId);
           if (item) first.contextResetAt=Date.parse(item.stamp) || 0;
         }
-        const signature = hash(JSON.stringify([13,turns,turns.map(t=>[stamps.get(t.session),
+        const signature = hash(JSON.stringify([14,turns,turns.map(t=>[stamps.get(t.session),
           t.session && versions.get(hash(t.session))])]));
         const prev = last.get(key);
         if (prev && prev.signature===signature) {

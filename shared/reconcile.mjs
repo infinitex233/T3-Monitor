@@ -26,6 +26,18 @@ export function turnMatchKeys(thread,provider,session,turn) {
   return keys;
 }
 
+// A provider thread can acquire its native session ID between attempts.
+// Only fill a missing ID for matching if that provider has a unique session.
+export function providerSessions(rows,sessionOf,providerOf=t=>t.providerThreadId) {
+  const sessions=new Map();
+  for (const row of rows) {
+    const provider=providerOf(row),session=sessionOf(row);
+    if (provider && session) sessions.set(provider,
+      sessions.has(provider) && sessions.get(provider)!==session ? null : session);
+  }
+  return sessions;
+}
+
 // Billing and context counters have different scopes. Verify every available
 // billing dimension before substituting native rows for a completed host turn.
 export function reconciles(rows, usage) {

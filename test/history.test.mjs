@@ -133,7 +133,7 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   assert.equal(read('index').a.stepCount,1);
   assert.deepEqual(Object.keys(read(hash('a'))),['v3','$turns']);
   const dedup=read(hash('a'));
-  assert.deepEqual(dedup.$turns[0].duplicateIds,['duplicate']);
+  assert.deepEqual(dedup.$turns.map(t=>[t.id,t.ledgerId]),[['v3',undefined],['duplicate','v3']]);
   assert.equal(conversation({threadId:'a',projection:{thread:{id:'a'},providerTurns:[{id:'duplicate'}]},
     requests:dedup}).stepCount,1);
   assert.ok(!JSON.stringify(dedup.$turns).includes('final'));
@@ -145,6 +145,7 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   for (const [visible,expected] of [[[retry],170],[[original,retry],170],
     [[{...retry,providerThreadId:'other',nativeThreadRef:{nativeId:'abc'}}],170],
     [[{...retry,nativeTurnRef:{nativeId:'different'}}],340],
+    [[{...retry,nativeThreadRef:{nativeId:'different'}}],340],
     [[{...retry,providerThreadId:'other',nativeThreadRef:{nativeId:'different'}}],340]]) {
     const host={thread:{id:'a'},providerTurns:visible};
     const {promise,resolve}=Promise.withResolvers();
@@ -162,7 +163,8 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   }
   assert.ok(Object.values(read(hash('a'))).every(Array.isArray));
   assert.equal(total(),170);
-  db.exec(`UPDATE orchestration_v2_projection_provider_turns SET payload_json=json_set(payload_json,
+  db.exec(`INSERT INTO orchestration_v2_projection_run_attempts VALUES('next','first-run'),('retry','second-run');
+    UPDATE orchestration_v2_projection_provider_turns SET run_attempt_id='retry',payload_json=json_set(payload_json,
     '$.turnTokenUsage.outputTokens',150) WHERE provider_turn_id='duplicate'`);
   assert.equal(update().failed,0);
   const revised=read(hash('a'));
@@ -170,6 +172,30 @@ test('legacy migration, compressed lookup, continuation and late timing after re
   assert.equal(conversation({threadId:'a',requests:revised}).totalTokens,250);
   assert.equal(conversation({threadId:'a',requests:revised,projection:{thread:{id:'a'},
     providerTurns:[original]}}).totalTokens,250);
+  assert.equal(read('index').a.stepCount,1);
+  const rolled={thread:{id:'a'},runs:[{id:'second-run',status:'rolled_back'}],providerTurns:[]};
+  const afterRollback=conversation({thread:{id:'a',stepCount:1},requests:revised,projection:rolled});
+  assert.equal(afterRollback.totalTokens,170);
+  assert.equal(afterRollback.incomplete,false);
+  assert.equal(afterRollback.recentSteps[0].turnId,'v3');
+  assert.equal(childSnapshotReady(rolled,revised.$turns),false);
+  // A local turn has only the provider key until the session ID is known.
+  db.exec(`UPDATE orchestration_v2_projection_provider_threads SET payload_json='{}' WHERE provider_thread_id='pt'`);
+  assert.equal(update().failed,0);
+  const early=read(hash('a'));
+  assert.equal(early.$turns[0].matchKeys.length,1);
+  assert.equal(read('index').a.stepCount,1);
+  const latest={...retry,nativeThreadRef:{nativeId:'abc'},
+    turnTokenUsage:{...retry.turnTokenUsage,outputTokens:200}};
+  const host={thread:{id:'a'},providerTurns:[latest]};
+  const {promise,resolve}=Promise.withResolvers();
+  const link=retryMatcher(resolve);
+  assert.equal(link(host,early.$turns).retryPending,true);
+  await promise;
+  const recovered=conversation({threadId:'a',projection:link(host,early.$turns),requests:early});
+  assert.equal(recovered.stepCount,1);
+  assert.equal(recovered.totalTokens,300);
+  assert.equal(recovered.incomplete,false);
   // Claude continuation keeps exactly the two earlier requests.
   fs.mkdirSync(path.join(dir,'projects','p'),{recursive:true});
   fs.writeFileSync(path.join(dir,'projects','p','cc.jsonl'),[1,2,3].map(n=>JSON.stringify({

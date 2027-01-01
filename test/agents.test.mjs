@@ -137,6 +137,42 @@ test('retry aliases use live final counters and filter rollbacks per attempt bef
   assert.equal(read(childHost([{...b,promptDropped:true}])).totalTokens,150);
 });
 
+test('a paged-out retry survives rollback of the newer attempt in a reused child',()=>{
+  const earlier={...bill('a',100),runOrdinal:1,runId:'ra',ledgerId:'b'};
+  const later={...bill('b',200),runOrdinal:2,runId:'rb',delegatedTaskId:'next',
+    turnTokenUsage:{...earlier.turnTokenUsage,outputTokens:150}};
+  const tasks=[{...task,id:'first',runId:'r1',status:'completed'},
+    {...task,id:'next',runId:'r2',startedAt:200,status:'completed'}];
+  const requests={$turns:[later,earlier],b:[row(200,30,2)]};
+  for (const [runId,expected] of [['r2',150],['r1',250]]) {
+    const projection={...detail('root',tasks),runs:[{id:runId,status:'rolled_back'}]};
+    const children=subagentRows(projection);
+    Object.assign(children[0],{requests,stepCount:1});
+    assert.equal(childSnapshotReady(null,requests.$turns,children[0]),true);
+    const child=conversation({threadId:'root',projection,children}).subagents[0];
+    assert.equal(child.incomplete,false);
+    assert.equal(child.totalTokens,expected);
+    assert.equal(child.stepCount,1);
+    assert.equal(child.recentSteps[0].granularity,expected===150?'turn':'request');
+    assert.ok(child.sessionCostUsd>0);
+  }
+});
+
+test('live-only retries prefer the latest final bill in either order and respect distinct sessions',()=>{
+  const a={...bill('a',100),providerThreadId:'p',nativeTurnRef:{nativeId:'native'}};
+  const b={...a,id:'b',startedAt:200,turnTokenUsage:{...a.turnTokenUsage,outputTokens:150}};
+  const session=nativeId=>({nativeThreadRef:{nativeId}});
+  const read=turns=>conversation({threadId:'child',projection:childHost(turns)});
+  for (const turns of [[a,b],[b,a],[a,{...b,...session('only')}],[{...a,...session('only')},b]]) {
+    assert.equal(read(turns).totalTokens,250);
+    assert.equal(read(turns).stepCount,1);
+  }
+  const other=read([{...a,...session('one')},{...b,...session('two')}]);
+  assert.equal(other.totalTokens,400);
+  assert.equal(other.stepCount,2);
+  assert.equal(read([{...a,startedAt:null},{...b,startedAt:null}]).totalTokens,250);
+});
+
 test('closing waits for final turns, counters and rollbacks before switching to cold history',()=>{
   const a={...bill('a',100),runId:'one'},b={...bill('b',200),runId:'two'};
   const host=childHost([a,b]);
