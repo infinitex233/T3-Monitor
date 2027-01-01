@@ -798,6 +798,10 @@ with sync_playwright() as p:
     page.get_by_text("偏好设置",exact=True).first.click()
     shot("settings")
     row=panel.locator('.settings-maintenance')
+    logo=row.locator('.settings-version-badge img.settings-version-logo')
+    expect(logo).to_be_visible()
+    logo.evaluate('img=>img.decode()')
+    assert logo.evaluate("img=>img.currentSrc.endsWith('/src/icons/t3-monitor-icon.png') && img.naturalWidth>0")
     check=row.locator('.settings-update')
     assert not updates
     assert row.evaluate('el=>Math.abs(el.firstElementChild.offsetTop-el.lastElementChild.offsetTop)<12')
@@ -828,6 +832,7 @@ with sync_playwright() as p:
     expect(check).to_have_text('Check Updates')
     page.set_viewport_size({'width':390,'height':740})
     row.scroll_into_view_if_needed()
+    expect(logo).to_be_visible()
     assert row.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
     assert row.evaluate('el=>Math.abs(el.firstElementChild.offsetTop-el.lastElementChild.offsetTop)<12')
     shot('settings-en-narrow')

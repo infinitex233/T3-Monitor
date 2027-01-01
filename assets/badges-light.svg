@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="456" height="26" viewBox="0 0 456 26">
+  <title>T3 Code Custom Frontend · 0 npm dependencies · GPL-3.0-only</title>
+  <g fill="#eeeffd">
+    <rect width="188" height="26" rx="6"/>
+    <rect x="196" width="144" height="26" rx="6"/>
+    <rect x="348" width="108" height="26" rx="6"/>
+  </g>
+  <circle cx="14" cy="13" r="3.5" fill="#6455d6"/>
+  <g fill="#383979" text-anchor="middle" font-family="Arial, sans-serif" font-size="11.5" font-weight="bold">
+    <text x="102" y="17">T3 Code Custom Frontend</text>
+    <text x="268" y="17">0 npm dependencies</text>
+    <text x="402" y="17">GPL-3.0-only</text>
+  </g>
+</svg>

@@ -29,7 +29,7 @@ import {
 } from '../../core/domPatch.js';
 
 import { i18nStore, setI18nLanguage, t } from '../../i18n/index.js';
-import { createBrandIcon, createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
+import { createSvgIcon, patchSvgIcon } from '../../icons/SvgIcon.js';
 import {
   buildCapsuleSlotContext,
   createCapsuleSlotNode,

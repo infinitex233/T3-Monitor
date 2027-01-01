@@ -1,63 +1,177 @@
+<div align="center">
+
+<img src="src/icons/t3-monitor-icon.png" alt="T3 Monitor icon" width="128" height="128" />
+
 # T3 Monitor
 
-T3 Monitor mounts a usage capsule between the attachment and model controls in the T3 Code composer. Click it to inspect requests, context, running threads, usage by provider and model, or settings. The capsule shows speed, TTFT, cache hit rate and context usage. Narrow windows hide metrics as space runs out. The detail table shows time, model, speed, TTFT, cache hit rate and cost.
+**Track generation speed, context usage and token costs in the T3 Code composer**
 
-Session Summary always shows Speed, TTFT, Cache and Cost. Speed uses the AGY median of eligible request rates. TTFT averages valid first-token delays. Cache is the share of session input tokens served from cache. Session cost stays unknown if any price is missing. Hover over the value for the priced subtotal and missing count. Hover over the capsule for the latest request metrics.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/badges-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/badges-light.svg" />
+  <img src="assets/badges-light.svg" alt="T3 Code Custom Frontend · 0 npm dependencies · GPL-3.0-only" width="456" />
+</picture>
 
-Live groups direct subagents under their parent and shows each agent's step count. The detail table combines requests in time order. Select an agent badge to filter the rows. Reusing a child thread counts its history once. Each agent keeps its own context window.
+[简体中文](README.zh-CN.md) · English
 
-When a child finishes, Live keeps its confirmed turns until the local snapshot catches up. Partial host updates are matched by turn ID. Rollbacks remove linked turns, and missing records leave the full session cost unknown. The Usage tab clears cached results and disables export if any part of a requested range requires access.
+[Features](#features) · [Setup](#setup) · [Metrics](#metrics) · [Updates](#updates-and-troubleshooting) · [Development](#development) · [License](#credits-and-license)
 
-## Windows setup
+</div>
 
-Use a recent Node.js release with built-in SQLite and Zstandard support. From the repository directory run
+---
 
-    npm run build
+## Features
 
-In **T3 Code → Settings → MCP** add an environment command server named **t3-monitor**. Choose the absolute path to Node as the command and the absolute path to **scripts/watch.mjs** as its only argument. Enable **Start with every session**. For a non-default profile, supply the data paths below as environment variables. On Windows, pass **LOCALAPPDATA** if the child does not inherit it so the watcher can detect T3 updates. This zero-tool server uses stdio for its lifetime. No Windows startup item is needed.
+The **usage capsule** sits between the attachment button and the model picker. It shows generation speed, time to first token (TTFT), cache hit rate and context usage. Secondary metrics disappear as the window narrows. Hover for the latest request or click to open the panel.
 
-For request-level Codex timing, run **node scripts/telemetry.mjs enable** once when T3 is idle. It adds local OTLP export to the T3 Codex launch arguments and disables prompt logging. The model provider, proxy and global Codex configuration stay unchanged. New Codex App Servers pick up the telemetry setting. Use **status** to check or **disable** to remove the OTLP arguments. Optionally pass a provider instance ID after the action. Changing provider configuration can interrupt active sessions, so the script refuses changes during unfinished runs. Builds and routine collection never write provider settings.
+| View | What you can do |
+| --- | --- |
+| **Live** | Check session totals and inspect individual requests in time order. Select an agent badge to filter requests from the parent or a direct subagent. Each agent has its own context window. |
+| **Usage** | Compare token composition, trends and model rankings for today, the last 24 hours, 7, 14 or 30 days, all history or a custom range. Hover over a model for per-route cost subtotals. |
+| **Settings** | Switch between English and Simplified Chinese, choose Liquid Glass or Classic, adjust the accent color, font size and model labels, or check for updates. |
 
-In T3 Code choose **View → Use Custom Frontend…** and select the absolute path of the **dist** folder. Restore the bundled frontend from the same menu. The build reads the installed server archive and leaves the installation untouched.
+Export request details and usage summaries as Excel workbooks (`.xlsx`) or copy them as Markdown reports.
 
-The first managed session starts collection. Opening the desktop alone may leave it idle until T3 starts a session. Additional sessions wait for ownership and take over when the owner exits. The OS releases the lock even on abrupt termination. The PID file is diagnostic only. After the last session closes, no collector is needed. For a one-time refresh with the collector stopped, run **node scripts/watch.mjs --once**.
+## Setup
 
-The build discovers the installed ChatView and checks its structure. It has no version allowlist or fixed asset digest. The collector checks the archive timestamp and size for updates, including between restarts. It stages the new client separately and preserves the existing frontend on build errors. If integration points cannot be identified unambiguously, the build keeps the native client and reports exit code 2. Future layout or database changes can require an adapter update.
+These instructions cover the Windows desktop app. Install T3 Code, Git and a Node.js build with built-in SQLite and Zstandard support. You can skip `npm install`. AGY Monitor is not required.
 
-## Manual plugin updates
+### 1. Build the custom frontend
 
-In **Settings → Data & Maintenance**, select **Check Updates**. A second click installs the offered version. The managed collector uses Git to check the official HTTPS origin’s main branch and compares the numeric package version. Installation requires a clean main checkout and a fast-forward. If the build fails after the fast-forward, the previous frontend stays available and another check offers a rebuild. Reload the frontend after installation. Restart the managed MCP service when idle to load changes to the watcher itself.
+Run these commands in PowerShell. The last three lines print the paths to Node, the collector script and the frontend directory, in that order.
 
-## Measurement sources
+```powershell
+git clone https://github.com/infinitex233/T3-Monitor.git
+Set-Location T3-Monitor
+npm run build
+(Get-Command node.exe).Source
+(Resolve-Path .\scripts\watch.mjs).Path
+(Resolve-Path .\dist).Path
+```
 
-- T3 provides the session directory, provider turns, context limit and environment-wide usage summary. The collector reads local, non-archived provider turns. It never adds context usage to billed tokens. The Usage tab respects T3 permissions, scope and reported costs.
-- Live shows the recorded reasoning effort when available, for example `6.3-astra high` or `gpt-6.3-astra high`. Usage groups matching models across providers and effort levels after pricing. Rankings, charts and exports use stable names such as gpt-6.3-astra and gemini-helium. Hover over a ranking name for the original routes and their subtotals.
-- For fully unpriced model buckets, Usage applies the same local price catalog as Live, including routed names such as `auto/gpt-6.3-astra`. A single request can qualify for long-context rates. For grouped requests, Usage estimates at standard rates because the summary omits individual prompt sizes. Mixed buckets keep the known subtotal and mark the remainder unknown.
-- Antigravity uses the vendored AGY Monitor SQLite and Protobuf readers against native conversation databases. It shares model-step extraction, speed filters, median, TTFT summary and pricing code. No second monitor or gateway is required. Developers can run **npm run sync:agy** to refresh vendored sources from a sibling checkout.
-- Codex reads plain and Zstandard-compressed rollouts and deduplicates by response ID. Claude reads local project transcripts under CLAUDE_CONFIG_DIR (by default ~/.claude) and keeps one usage record per assistant message ID. All reported billing dimensions must reconcile with completed T3 turns. Other providers fall back to T3 summaries.
-- Imported sessions use the native session ID from the previous runtime. Codex history must balance against the provider ledger or match every host billing record by time and token counts. For rotated Claude logs the collector can use T3's local numeric usage cache when both transcript and record IDs agree. When a transcript is missing or inconsistent, the directory shows the available turn count or a dash. Chat messages never stand in for requests.
-- Native history processing runs in one worker owned by the active collector. Late timing records invalidate cached sessions across restarts. Custom usage ranges use exact hourly edges and whole calendar days in the middle, with each hourly query limited to 24 hours.
-- Prior numerical timings can migrate from existing snapshots if the turn, request position, model, token counts and completion time agree.
-- The built-in receiver matches stream observations by session, input, cache, output and completion time. Ambiguous matches are ignored. First content is the first observed text or tool argument delta. Earlier reasoning can start the decode window. If reasoning is hidden, only answer tokens count toward observed decode speed. Unreliable rates stay blank. Without stream telemetry a completed turn can supply first-request latency and rollout items may provide a speed observation.
-- Local context estimates use instructions, tools, messages, tool results and post-compaction history. UTF-8 length estimates are reconciled to the reported input. The latest output is counted once. While local records catch up within a running Codex turn, the last input breakdown stays visible and input growth is marked Pending. Missing data can remain unclassified. Cache hits stay in usage metrics. Base64 image content is excluded from text counts.
-- Imported Codex history can restore the last request and its reported window limit when the active provider session matches. For Antigravity, a smaller prompt breakdown must match the request step and token counters. The difference from T3’s total stays unclassified.
-- Override data locations with **T3_USERDATA_DIR**, **CODEX_HOME** and **T3_MONITOR_DATA_DIR**. The monitor keeps its own SQLite database and private receiver path in the **t3-monitor** subdirectory of T3 user data, outside the web frontend.
+Look for `composer monitor` in the build output. For a custom T3 Code installation, run `npm run build -- "<resources-directory>"` with the folder containing `server.asar`. The build reads the installed frontend assets and leaves the installation untouched.
 
-## Privacy and tests
+### 2. Start the local collector
 
-The collector binds only to **127.0.0.1:43187**. It accepts OTLP JSON on a per-installation path, rejects browser origins and discards event bodies and unrelated attributes. Timing records contain hashed session keys, timestamps and counts. Local snapshots in **dist/monitor/local** contain T3 thread, turn, run and task identifiers, model labels, recorded effort and numeric measurements. Keep the database, receiver path, **dist** and **.work** private. Do not publish the built folder as a public site.
+In **T3 Code → Settings → MCP**, add a command server to the current environment.
 
-    npm test
-    python test/browser.py
+| Field | Value |
+| --- | --- |
+| Name | `t3-monitor` |
+| Command | The absolute path to `node.exe` from step 1 |
+| Arguments | The absolute path to `scripts\watch.mjs` as the only argument |
+| Start with every session | Enabled |
 
-Build first for the Playwright test. Its Chromium context intercepts all requests and uses synthetic data.
+T3 manages the collector over stdio when a session starts. The server exposes no tools to the model. Only one instance collects data at a time. A waiting instance takes over when the owner exits. No OS startup entry is needed.
 
-## Acknowledgments
+### 3. Load and verify
 
-T3 Monitor builds on [AGY Monitor](https://github.com/infinitex233/AGY-Monitor), reusing its telemetry calculations, model pricing, and UI components. AGY Monitor began as a fork of [yuhuan-dev/antigravity-usage-monitor](https://github.com/yuhuan-dev/antigravity-usage-monitor). Thanks to the original author and contributors for the telemetry collector, SQLite and Protobuf readers, and overlay architecture.
+Choose **View → Use Custom Frontend…** and select the `dist` directory from step 1. Open a session and look for the capsule in the composer. After a request finishes, click the capsule to check its details in Live. Use the same menu to restore the bundled frontend.
 
-## License
+<details>
+<summary>Optional · Enable request timing for Codex</summary>
 
-T3 Monitor is licensed under [GPL-3.0-only](LICENSE).
+Wait until the target Codex instance is idle before changing launch arguments. Run these commands from the repository root.
 
-The local build copies frontend assets from your T3 Code installation and includes [T3 Code's MIT notice](third-party/T3-Code-MIT.txt) in `dist/LICENSE-T3`.
+```sh
+node scripts/telemetry.mjs enable
+node scripts/telemetry.mjs status
+```
+
+`enable` configures local OTLP export for the T3-managed Codex instance and disables prompt logging. The next Codex App Server picks up the change. `status` checks configuration only. Actual timings require fresh request samples.
+
+Run `node scripts/telemetry.mjs disable` to remove these arguments. All three actions accept an optional provider instance ID after the action name. The default is `codex`. The script refuses changes during unfinished runs and leaves global Codex settings, model routes and proxies untouched.
+
+</details>
+
+<details>
+<summary>Custom data directories</summary>
+
+Set these environment variables on the MCP server as needed for a non-default profile. Use the corresponding environment when running the telemetry script manually.
+
+| Variable | Purpose |
+| --- | --- |
+| `T3_USERDATA_DIR` | T3 user data, default `~/.t3/userdata` |
+| `CODEX_HOME` | Codex home directory, default `~/.codex` |
+| `CLAUDE_CONFIG_DIR` | Claude configuration directory, default `~/.claude`. History lives under `projects`. |
+| `T3_MONITOR_DATA_DIR` | Private collector data, default `t3-monitor` under T3 user data |
+| `LOCALAPPDATA` | Set this if the Windows child process does not inherit it so the collector can detect T3 updates at the default install location. |
+
+</details>
+
+## Metrics
+
+| Session summary | How to read it |
+| --- | --- |
+| Speed | Median generation rate across eligible requests. Very short or unreliable observations are excluded. |
+| TTFT | Mean time from request start to the first text or tool argument delta across valid samples. Earlier reasoning can start the decode window. |
+| Cache | Share of session input tokens read from cache. |
+| Cost | Reported costs take precedence. If any request lacks a price, the session total stays unknown. Hover for the priced subtotal and the number of missing prices. |
+
+<details>
+<summary>Why can a historical session show a context total without a full breakdown?</summary>
+
+T3 can report the amount of context in use and the window limit. Classifying that content also requires matching local request records. The monitor estimates text usage from instructions, tools, messages, tool results and post-compaction history, then reconciles those estimates to the reported input. It excludes Base64 image data from text counts and counts the latest reply once.
+
+While local records catch up, Codex can keep the previous input breakdown and mark new input as pending. Imported Codex sessions can recover the last request and window limit when the native session ID matches. If a verified Antigravity breakdown accounts for only part of the reported total, the difference stays unclassified. Missing evidence leaves gaps in the display.
+
+**Context usage and cumulative usage are separate.** Later requests may reuse earlier input. The monitor never adds the context window to billed tokens.
+
+</details>
+
+<details>
+<summary>How are historical requests and subagent totals reconciled?</summary>
+
+The collector reads local history in read-only mode. Native requests replace a completed T3 turn summary only when all reported billing dimensions agree. The monitor never sums both sources.
+
+- **Codex** reads plain and Zstandard-compressed rollouts and deduplicates by response ID. Imported records must reconcile with the provider ledger or match each host billing record by time and token counts.
+- **Claude** reads local project transcripts and deduplicates by assistant message ID. After log rotation, the monitor can reuse T3’s local numeric cache when both transcript and record IDs match.
+- **Antigravity** uses the bundled AGY Monitor SQLite and Protobuf readers. Other providers use available T3 summaries.
+
+Direct subagents keep separate contexts. Reusing a child thread counts its history once. Confirmed turns remain visible after a child finishes until the local snapshot catches up. Rollbacks remove only linked turns. Where evidence is incomplete, the monitor shows the available turn count or a dash. It never estimates request counts from chat messages.
+
+The collector matches stream observations by session, input, cache, output and completion time. It ignores ambiguous matches. Late samples invalidate cached sessions, even across restarts. Previously measured timings can carry over when the turn, request position, model, token counts and completion time agree.
+
+</details>
+
+<details>
+<summary>Why do model names and costs differ between Live and Usage?</summary>
+
+Live preserves recorded reasoning effort, for example `6.3-astra high`. Usage prices each route first, then groups matching models across providers and effort levels under stable names such as `gpt-6.3-astra`.
+
+If a whole group lacks prices, the monitor estimates costs using the local catalog. A single request can qualify for long-context rates. Grouped records without individual prompt sizes use standard rates. Partially priced groups retain their known subtotal and mark the remainder unknown.
+
+Custom ranges use whole calendar days in the middle and hourly queries at the exact edges. Each hourly query covers at most 24 hours. If any part of the selected range requires authorization, Usage clears cached results and disables export.
+
+</details>
+
+## Updates and troubleshooting
+
+- **Update the plugin.** In **Settings → Data & Maintenance**, select **Check Updates**. Select the offered version to install it. The updater compares versions against the official HTTPS repository’s `main` branch. Installation requires a clean local `main` checkout and a fast-forward. Reload the frontend afterward. If the collector scripts changed, restart the managed MCP service when idle.
+- **The capsule disappeared after a T3 update.** The collector detects changes to the default installation and rebuilds the frontend. A build reporting `native fallback` (exit code 2) could not identify a unique mount point and kept the native interface. Check the installation path and build output.
+- **The build failed during a plugin update.** The updater preserves the last working frontend. Check for updates again to retry the build.
+- **The capsule is visible but empty.** Start a session and confirm that `t3-monitor` is running in the current environment. Opening the desktop alone may leave the collector idle. For a one-time refresh, run `node scripts/watch.mjs --once` only while the collector is stopped.
+
+## Data and privacy
+
+The receiver listens only on loopback, at `127.0.0.1:43187` by default. OTLP uses a private per-installation path, rejects telemetry requests with browser origins and discards event bodies and unrelated attributes. Timing records retain hashed session keys, timestamps and counts.
+
+> **Keep `dist/` private.** Snapshots in `dist/monitor/local` contain thread, turn, run and task identifiers, model labels, recorded effort and numeric measurements. Do not publish the receiver path, database, `dist/` or `.work/`.
+
+## Development
+
+```sh
+npm test
+npm run build
+python test/browser.py
+```
+
+The browser suite requires Python Playwright and Chromium. It uses synthetic data in an isolated browser. Building replaces this checkout’s `dist/` directory. See the [contributing guide](CONTRIBUTING.md#english) for setup instructions.
+
+Only maintainers refreshing shared sources need a sibling AGY-Monitor checkout. Running `npm run sync:agy` overwrites selected readers, shared modules and the price catalog. Review the generated diff.
+
+## Credits and license
+
+T3 Monitor reuses telemetry calculations, model pricing and UI components from [AGY Monitor](https://github.com/infinitex233/AGY-Monitor). The icon pairs AGY Monitor’s waveform with the night sky palette of T3 Code Nightly. AGY Monitor began as a fork of [yuhuan-dev/antigravity-usage-monitor](https://github.com/yuhuan-dev/antigravity-usage-monitor). Thanks to the original author and contributors for the collector, SQLite and Protobuf readers, and overlay architecture.
+
+T3 Monitor is licensed under [GPL-3.0-only](LICENSE). The local build copies frontend assets from your T3 Code installation and includes [T3 Code’s MIT notice](third-party/T3-Code-MIT.txt) in `dist/LICENSE-T3`.

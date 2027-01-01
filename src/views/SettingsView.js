@@ -13,7 +13,7 @@ import {
   normalizeClientUiTheme,
 } from '../core/appearance.js';
 import { h, patchAttr, patchClasses, patchText } from '../core/domPatch.js';
-import { createBrandIcon, createSvgIcon } from '../icons/SvgIcon.js';
+import { createSvgIcon } from '../icons/SvgIcon.js';
 import { i18nStore, normalizeI18nLanguage, setI18nLanguage, t } from '../i18n/index.js';
 import {
   normalizeClientModelDisplayMode,
@@ -363,7 +363,11 @@ export const SettingsView = defineComponent({
       ]),
       h('div', { className: 'form-row settings-maintenance' }, [
         h('span', { className: 'settings-version-badge',title:'T3 Monitor v'+manifest.version }, [
-          createBrandIcon({ size: 14, className: 'settings-version-logo' }),
+          h('img', {
+            className: 'settings-version-logo',
+            src: new URL('../icons/t3-monitor-icon.png', import.meta.url).href,
+            width: 18, height: 18, alt: '', draggable: 'false',
+          }),
           h('span',{className:'settings-product-name',text:'T3 Monitor'}),versionTagEl,
         ]),
         h('div', { className: 'settings-compact-actions' }, [

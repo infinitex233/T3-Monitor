@@ -44,20 +44,3 @@ export function patchSvgIcon(svgEl, name) {
   }
   return true;
 }
-
-let brandGradientSeq = 0;
-
-function createSvgNode(tag, attrs, children = []) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    node.setAttribute(k, String(v));
-  }
-  for (const child of children) {
-    node.appendChild(child);
-  }
-  return node;
-}
-
-export function createBrandIcon(options = {}) {
-  return createSvgIcon('pulse', options);
-}
