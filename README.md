@@ -176,9 +176,10 @@ Custom ranges use whole calendar days in the middle and hourly queries at the ex
 ## Updates and troubleshooting
 
 - **Update the plugin.** Select **Update** in **Settings → Data & Maintenance**. If a stable release is available, Monitor installs it, rebuilds locally and swaps the panel and collector worker while keeping the chat page and draft. Git installs require a clean official main branch that can fast-forward to the release tag. ZIP installs verify the GitHub asset SHA-256 and the managed files, stopping on local edits.
-- **Migrating from v0.1.1.** Check and confirm the upgrade with the old button, reload the frontend and reconnect the t3-monitor service once when idle. Subsequent panel updates keep the chat page open.
+- **Upgrading from v0.1.2 or earlier.** Some Nightly builds strip the request origin. If the old version cannot check for updates, follow the setup instructions to upgrade manually. After either type of upgrade, reconnect `t3-monitor` once while sessions are idle and reload the frontend. Subsequent routine updates keep the chat page open.
+- **The install could not be confirmed.** Monitor never automatically repeats an install after a lost connection. Select **Update** again later to check the installed version first.
 - **The capsule disappeared after a T3 update.** The collector detects changes to the default installation and rebuilds the frontend. A build reporting `native fallback` (exit code 2) could not identify a unique mount point and kept the native interface. Check the installation path and build output.
-- **The build failed during a plugin update.** The updater preserves the last working frontend. Check for updates again to retry the build.
+- **The build failed during a plugin update.** Monitor keeps the last working frontend and attempts to roll back the installation. If files changed during the build, review and save your edits before retrying.
 - **The capsule is visible but empty.** Start a session and confirm that `t3-monitor` is running in the current environment. Opening the desktop alone may leave the collector idle. For a one-time refresh, run `node scripts/watch.mjs --once` only while the collector is stopped.
 
 ## Data and privacy

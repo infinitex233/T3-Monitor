@@ -284,6 +284,7 @@ export const LiveActivityWidget = defineComponent({
     }
 
     function createLiveTaskCard(glass) {
+      const compact = glass && !showSessionExtras;
       const dotWrap = createActivityDot();
       const titleEl = h(interactive && !preview ? 'button' : 'strong', {
         ...(interactive && !preview ? { type: 'button' } : {}),
@@ -319,7 +320,7 @@ export const LiveActivityWidget = defineComponent({
           className: 'live-sub-toggle',
           hidden: true,
         },
-        [subToggleLabel, subToggleChevron]
+        [compact ? createSvgIcon('branch', { size: 12 }) : null, subToggleLabel, subToggleChevron]
       );
       const elapsedEl = h('span', {
         className: 'live-activity-elapsed text-mono',
@@ -356,7 +357,14 @@ export const LiveActivityWidget = defineComponent({
         hidden: true,
       }, [modelName, modelEffort]);
 
-      const mainRowEl = h('div', { className: 'live-task-main-row' }, glass
+      const mainRowEl = h('div', { className: 'live-task-main-row' }, compact
+        ? [
+            dotWrap,
+            h('div', { className: 'live-task-title-wrap' }, [titleEl, subToggleBtn]),
+            h('div', { className: 'live-task-meta' }, [mainPhase, mainDetail]),
+            elapsedEl,
+          ]
+        : glass
         ? [
             h('div', { className: 'live-info' }, [
               h('div', { className: 'live-task-title-wrap' }, [
@@ -630,7 +638,8 @@ export const LiveActivityWidget = defineComponent({
                 : t(isPureSwarm ? 'live.swarmToggleIdle' : glass ? 'live.childCount' : 'live.subToggleIdle', {
                     total: subCount,
                   });
-            patchText(refs.subToggleLabel, toggleText);
+            const countLabel = runSubCount > 0 ? `${runSubCount}/${subCount}` : String(subCount);
+            patchText(refs.subToggleLabel, glass && !showSessionExtras ? countLabel : toggleText);
             patchAttr(refs.subToggleBtn, 'aria-label', toggleText);
             syncSubToggle(refs.subToggleBtn, isExpanded);
             if (interactive) {
@@ -752,6 +761,10 @@ export const LiveActivityWidget = defineComponent({
           );
 
           patchText(refs.mainPhase, glass && act.waitingApproval ? t('live.approval') : mainLabel);
+          if (glass && !showSessionExtras) {
+            const routine = ['running', 'thinking', 'responding'].includes(act.actionKey);
+            patchAttr(refs.mainPhase, 'hidden', !act.waitingApproval && routine);
+          }
           const progText = glass ? '' : subCount && item.stepCount != null
             ? t('header.convMetaSteps', { count: item.stepCount })
             : act.stepProgress ? `[${act.stepProgress}]` : '';

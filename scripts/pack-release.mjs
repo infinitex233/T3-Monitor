@@ -15,7 +15,8 @@ const rows=execFileSync('git',['ls-files','--stage','-z'],{cwd:root}).toString('
     return {mode,id,stage,name};
   }).filter(row=>releasePath(row.name));
 const files=rows.map(row=>row.name);
-for (const name of ['scripts/watch.mjs','scripts/update.mjs','scripts/build.mjs','src/bridge.js','src/host.js',
+for (const name of ['scripts/watch.mjs','scripts/update.mjs','scripts/maintenance.mjs','scripts/update-worker.mjs',
+    'scripts/build.mjs','src/bridge.js','src/host.js',
     'src/upgrade.js','shared/release-archive.mjs','third-party/T3-Code-MIT.txt','LICENSE','package.json']) {
   if (!files.includes(name)) throw new Error('Missing release file: '+name);
 }

@@ -193,21 +193,25 @@ telemetryStore.subscribe(s=>s.selectedTimeRange,()=>showUsage(),{immediate:false
 
 updates=[]
 upgrade_probe=None
+initial_version=json.loads((dist/'monitor/package.json').read_text())['version']
 def intercept(route):
     url = urlsplit(route.request.url)
     if url.hostname=='127.0.0.1' and url.path=='/t3-monitor/update':
-        headers={'Access-Control-Allow-Origin':'http://localhost','Access-Control-Allow-Headers':'X-Monitor-Action'}
+        headers={'Access-Control-Allow-Origin':'http://localhost','Access-Control-Allow-Headers':'X-Monitor-Action, X-Monitor-Token'}
         if route.request.method=='OPTIONS':
             return route.fulfill(status=204,headers=headers)
+        assert route.request.headers['x-monitor-token']=='f'*64
         if upgrade_probe:
             return route.fulfill(headers=headers,json={'status':'upToDateMsg','version':'2.3.3'})
         updates.append(route.request.headers['x-monitor-action'])
-        return route.fulfill(headers=headers,json=[{'status':'upToDateMsg'},
+        return route.fulfill(headers=headers,json=[{'status':'upToDateMsg','version':initial_version},
             {'status':'available','version':'2.3.4','id':'a'*64},{'status':'updateDirty'},
             {'status':'available','version':'2.3.5','id':'b'*64},{'status':'updateReady','version':'2.3.5'},
             {'status':'available','version':'2.3.7','id':'c'*64},{'status':'updateReady','version':'2.3.7'}][len(updates)-1])
     if url.hostname != "localhost":
         return route.abort()
+    if url.path=='/monitor/maintenance.json':
+        return route.fulfill(json={'port':43187,'token':'f'*64})
     if url.path == "/":
         return route.fulfill(body=html,content_type="text/html")
     if upgrade_probe and url.path=='/monitor/package.json' and url.query:
@@ -442,6 +446,8 @@ with sync_playwright() as p:
     expect(activity.locator('.live-sub-toggle')).to_be_hidden()
     expect(activity.locator('.live-activity-detail')).to_have_text('6.3-astra')
     expect(activity.locator('.live-activity-phase')).to_have_text('运行中')
+    expect(activity.locator('.live-activity-phase')).to_be_hidden()
+    expect(activity.locator('.live-activity-dot')).to_be_visible()
     assert '步' not in activity.inner_text()
     def check_activity_layout(card, *, children, long_model=False):
         main=card.locator('.live-task-main-row')
@@ -457,36 +463,51 @@ with sync_playwright() as p:
         def mid(box):
             return box['y']+box['height']/2
         line,detail=title.bounding_box(),model.bounding_box()
-        assert abs(mid(line)-mid(detail))<2 and line['x']+line['width']<detail['x']
+        narrow=page.viewport_size['width']==390
+        if narrow:
+            assert detail['y']>=line['y']+line['height']-1 and abs(line['x']-detail['x'])<1
+        else:
+            assert abs(mid(line)-mid(detail))<2 and line['x']+line['width']<detail['x']
         assert effort.evaluate('el=>el.getBoundingClientRect().right<=el.parentElement.getBoundingClientRect().right+1')
         row=main.bounding_box()
-        for selector in ('.live-status','.live-activity-elapsed'):
-            assert abs(mid(main.locator(selector).bounding_box())-mid(row))<1
+        assert abs(mid(main.locator('.live-activity-elapsed').bounding_box())-mid(row))<1
+        dot=main.locator('.live-activity-dot').bounding_box()
+        assert abs(mid(dot)-mid(line))<1 and dot['x']+dot['width']<line['x']
         assert main.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
         if children:
             label=toggle.locator('.live-sub-toggle-label')
             expect(label).to_be_visible()
             child=label.bounding_box()
-            assert child['y']>=line['y']+line['height']-1 and abs(child['x']-line['x'])<1
+            expect(toggle.locator('[data-icon-name=branch]')).to_be_visible()
+            assert abs(mid(child)-mid(line))<2 and child['x']>line['x']+line['width']
+            if not narrow:
+                assert child['x']+child['width']<detail['x']
         else:
             expect(toggle).to_be_hidden()
-            assert abs(mid(line)-mid(row))<1
+            if not narrow:
+                assert abs(mid(line)-mid(row))<1
     # The default panel shares one scrollport. Inspect actual glyph bounds at its lower edge.
     for width in (1160,390):
         page.set_viewport_size({"width":width,"height":860})
-        for count,extra in [(-1,False),(0,False),(1,False),(2,False),(1,True)]:
+        for count,extra in [(-1,0),(0,0),(1,0),(2,0),(1,1),(5,0),(8,2)]:
             page.evaluate("""async ([count,extra])=>{
               const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
               const now=Date.now(), id='layout';
               const modelSelection={model:'auto/gpt-6.3-astra',options:[{id:'reasoningEffort',value:'high'}]};
               const thread={id,title:'检查长会话的上下文与用量统计以及主会话和子代理的明细对齐',modelSelection,status:count<0?'idle':'running'};
               const directory=new Map([[id,{cascadeId:id,title:thread.title}]]);
-              if(extra)directory.set('other',{cascadeId:'other',title:'hi',isRunning:true,modelSelection});
+              for(let i=0;i<extra;i++){
+                const other='other'+i;
+                directory.set(other,{cascadeId:other,title:'hi',isRunning:true,modelSelection});
+              }
               const children=Array.from({length:Math.max(0,count)},(_,i)=>{
                 const id='layout-child'+i;
-                return {cascadeId:id,agentId:id,index:i+1,isRunning:true,agentKind:'subagent',
+                return {cascadeId:id,agentId:id,index:i+1,isRunning:count<5,agentKind:'subagent',
                   role:'核对窄屏下长标题的截断位置',thread:{id,modelSelection:i?modelSelection:{model:'gemini-helium-xhigh'}},
-                  projection:{thread:{id},providerTurns:[]}};
+                  projection:{thread:{id},providerTurns:count<5?[]:[{id:'sub'+i,status:'completed',
+                    startedAt:now-(3+i)*5000,model:modelSelection.model,
+                    tokenUsage:{usedTokens:(20+i)*1000,maxTokens:100000},
+                    turnTokenUsage:{usageStatus:'complete',inputTokens:1000,cachedInputTokens:900,outputTokens:200}}]}};
               });
               const providerTurns=Array.from({length:24},(_,i)=>({id:'layout'+i,status:'completed',
                 model:modelSelection.model,startedAt:now-(24-i)*5000,
@@ -496,14 +517,27 @@ with sync_playwright() as p:
             }""",[count,extra])
             edges()
             if count>=0:
-                check_activity_layout(activity.first,children=count>0)
-            if count>0:
+                expect(activity).to_have_count(extra+1)
+                current=activity.filter(has_text='检查长会话')
+                check_activity_layout(current,children=count>0)
+            if 0<count<5:
                 expect(activity.first.locator('.live-sub-model:visible')).to_have_text('helium xhigh')
                 expect(activity.first.locator('.live-activity-detail')).to_have_text('6.3-astra high')
+            if count>=5:
+                expect(current.locator('.live-sub-toggle')).to_have_attribute('aria-expanded','false')
+                group=panel.locator('.ctx-pill-group:visible')
+                assert group.evaluate("""el=>el.scrollWidth<=el.clientWidth+1 &&
+                    [...el.children].every(p=>p.offsetTop===el.firstChild.offsetTop)""")
+                if width==1160:
+                    if count==5:
+                        expect(group.locator('.is-more-toggle')).to_have_count(0)
+                    else:
+                        expect(group.locator('.is-more-toggle')).to_have_text('+3')
             if extra:
                 expect(panel.locator('.live-activity-list.panel:visible')).to_have_count(1)
-                expect(activity.last.locator('.live-task-title')).to_have_text('hi')
-                expect(activity.last.locator('.live-sub-toggle')).to_be_hidden()
+                others=activity.filter(has_not_text='检查长会话')
+                expect(others.locator('.live-task-title')).to_have_text(['hi']*extra)
+                expect(others.locator('.live-sub-toggle:visible')).to_have_count(0)
             assert panel.evaluate("""panel=>{
               const view=panel.querySelector('.overview-merged-stack');
               const bottom=view.getBoundingClientRect().bottom;
@@ -525,26 +559,76 @@ with sync_playwright() as p:
             assert abs(panel.bounding_box()['height']-620)<1
         page.evaluate("""async ()=>{
           const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
-          window.showActivity=(model,count)=>{
-            const id='parent', modelSelection={model,options:[{id:'reasoningEffort',value:'high'}]};
-            const thread={id,title:'检查长会话的上下文与用量统计以及主会话和子代理的明细对齐',modelSelection,status:'running'};
+          window.showActivity=(model,count,approval=false,effort='high')=>{
+            const id='parent', modelSelection={model,options:[{id:'reasoningEffort',value:effort}]};
+            const thread={id,title:'检查长会话的上下文与用量统计以及主会话和子代理的明细对齐',modelSelection,status:'running',pendingApprovalCount:approval?1:0};
             const children=Array.from({length:count},(_,i)=>({cascadeId:'child'+i,agentId:'child'+i,index:i+1,
               agentKind:'subagent',isRunning:false,thread:{id:'child'+i},role:'核对明细'}));
             acceptThread({thread,children,environmentId:'test',directory:new Map(),projection:{thread,providerTurns:[]}});
           };
           showActivity('auto/gpt-6.3-astra-'+ 'extended-'.repeat(8)+'preview',6);
         }""")
-        expect(activity.locator('.live-sub-toggle')).to_have_text('6 个子代理')
+        expect(activity.locator('.live-sub-toggle')).to_have_text('6')
+        expect(activity.locator('.live-sub-toggle')).to_have_accessible_name('6 个子代理')
         check_activity_layout(activity,children=True,long_model=True)
         page.evaluate("showActivity('auto/gpt-6.3-astra',6)")
         expect(activity.locator('.live-activity-detail')).to_have_text('6.3-astra high')
         check_activity_layout(activity,children=True)
         shot('activity-'+str(width))
         before=activity.bounding_box()
+        page.evaluate("showActivity('auto/gpt-6.3-astra',6,true)")
+        approval=activity.locator('.live-activity-phase')
+        expect(approval).to_be_visible()
+        expect(approval).to_have_text('等待确认')
+        assert activity.bounding_box()['height']==before['height']
         page.evaluate("showActivity('auto/gpt-6.3-astra',0)")
+        expect(approval).to_be_hidden()
         expect(activity.locator('.live-sub-toggle')).to_be_hidden()
         check_activity_layout(activity,children=False)
-        assert activity.bounding_box()['height']<before['height']
+        assert activity.bounding_box()['height']==before['height']
+        page.evaluate("showActivity('auto/gpt-6.3-astra',6,false,'medium')")
+        expect(activity.locator('.live-activity-detail')).to_have_text('6.3-astra medium')
+        assert activity.locator('.live-model-name').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+        for language,label in [('zh-CN','等待确认'),('en-US','Awaiting approval')]:
+            page.evaluate("language=>changeSettings({language})",language)
+            for model in (None,'o3'):
+                page.evaluate("model=>showActivity(model,6,true,'')",model)
+                expect(approval).to_have_text(label)
+                detail=activity.locator('.live-activity-detail')
+                if model:
+                    expect(detail).to_have_text(model)
+                else:
+                    expect(detail).to_be_hidden()
+                assert approval.evaluate('el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth+1'),(width,language,model)
+        if width > 1000:
+            assert approval.evaluate("""phase=>{
+              const row=phase.closest('.live-task-main-row'),label=phase.textContent;
+              row.classList.remove('is-awaiting');
+              phase.textContent='Compaction finished, resuming reasoning';
+              const a=phase.getBoundingClientRect(),b=phase.parentElement.getBoundingClientRect();
+              phase.textContent=label;
+              row.classList.add('is-awaiting');
+              return a.width>0 && a.left>=b.left-0.5 && a.right<=b.right+0.5;
+            }""")
+        page.evaluate("changeSettings({language:'zh-CN'})")
+    for scale,width in [('lg',500),('xl',330),('xl',390),('xl',560)]:
+        page.set_viewport_size({"width":width,"height":860})
+        page.evaluate("scale=>changeSettings({language:'en-US',fontScale:scale})",scale)
+        page.evaluate("showActivity('auto/gpt-6.3-astra',12,true)")
+        expect(approval).to_have_text('Awaiting approval')
+        edges()
+        assert activity.locator('.live-task-main-row').evaluate("""el=>{
+          const title=el.querySelector('.live-task-title'),phase=el.querySelector('.live-activity-phase');
+          return title.clientWidth>=4*parseFloat(getComputedStyle(title).fontSize) &&
+            phase.clientWidth>=phase.scrollWidth-1 && el.scrollWidth<=el.clientWidth+1;
+        }"""),(scale,width)
+    page.evaluate("changeSettings({language:'zh-CN',uiTheme:'default',fontScale:'lg'})")
+    page.set_viewport_size({"width":330,"height":860})
+    page.evaluate("showActivity('auto/gpt-6.3-astra',1)")
+    expect(panel).to_have_attribute('data-ui-theme','default')
+    expect(panel.locator('.ctx-agent-pill.is-more-toggle')).to_have_count(0)
+    expect(panel.locator('.ctx-agent-pill:visible')).to_have_count(3)
+    page.evaluate("changeSettings({uiTheme:'liquid_glass',fontScale:'md'})")
     page.set_viewport_size({"width":1160,"height":860})
     page.evaluate('watchFamily()')
     page.wait_for_function('retryReady()')
@@ -662,6 +746,13 @@ with sync_playwright() as p:
         hidden=11-panel.locator('.ctx-agent-pill:not(.is-more-toggle):not([data-pill-key="auto"])').count()
         expect(more).to_have_text(f'+{hidden}')
         expect(more).to_have_accessible_name(f'展开其余 {hidden} 个代理的上下文窗口')
+        assert more.evaluate("""button=>{
+          const group=button.parentElement;
+          const box=group.getBoundingClientRect();
+          return group.scrollWidth<=group.clientWidth+1 &&
+            Math.abs(box.right-button.getBoundingClientRect().right)<1 &&
+            [...group.children].every(el=>Math.abs(el.getBoundingClientRect().top-box.top)<1);
+        }""")
     check_collapsed()
     more.click()
     expect(more).to_have_attribute('aria-expanded','true')
@@ -672,6 +763,13 @@ with sync_playwright() as p:
     more.click()
     check_collapsed()
     expect(panel.locator('[data-pill-key="sub9"]')).to_be_visible()
+    page.set_viewport_size({"width":390,"height":860})
+    edges()
+    check_collapsed()
+    expect(panel.locator('[data-pill-key="sub9"]')).to_have_attribute('aria-pressed','true')
+    page.set_viewport_size({"width":1160,"height":860})
+    edges()
+    check_collapsed()
     scope=panel.locator('.steps-inline-scope-select:visible .select-trigger')
     scope.click()
     options=page.locator('.select-option:visible')
@@ -941,7 +1039,7 @@ with sync_playwright() as p:
     assert not updates
     assert row.evaluate('el=>Math.abs(el.firstElementChild.offsetTop-el.lastElementChild.offsetTop)<12')
     check.click()
-    expect(panel.get_by_text('当前已是最新版本',exact=True)).to_be_visible()
+    expect(panel.get_by_text('当前已是最新版本 (v'+initial_version+')',exact=True)).to_be_visible()
     check.click()
     expect(panel.get_by_text('有本地改动，未更新',exact=True)).to_be_visible()
     assert updates==['check','check','install-'+'a'*64]
@@ -1012,6 +1110,7 @@ with sync_playwright() as p:
     for version in ['2.3.5','2.3.7']:
         check.click()
         expect(row.locator('.settings-version-badge')).to_contain_text('v'+version)
+        expect(panel.get_by_text('已更新至 v'+version,exact=True)).to_be_visible()
         expect(panel).to_be_visible()
         expect(cap).to_have_count(1)
         assert page.evaluate("draft===document.querySelector('textarea') && draft.value==='unsent'")

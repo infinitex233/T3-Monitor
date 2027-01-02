@@ -2,7 +2,7 @@ import http from 'node:http';
 import { gunzipSync } from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dataDir } from './measurements.mjs';
 
 const number=v=>typeof v==='number'?v:typeof v==='string' && /^\d+$/.test(v)?Number(v):NaN;
@@ -73,19 +73,29 @@ export function listen(store,{port,route}=endpoint(),maintenance) {
   const consume=streamEvents(store);
   const max=8*1024*1024;
   const server=http.createServer({requestTimeout:10000,headersTimeout:5000},async(req,res)=>{
+    // Packaged T3 removes its own Origin from main-window HTTP requests.
+    // Never grant arbitrary origins access, or treat a missing origin as auth.
     if (maintenance && req.headers.host==='127.0.0.1:'+server.address()?.port &&
-        req.url==='/t3-monitor/update' && req.headers.origin==='t3code://app') {
+        req.url==='/t3-monitor/update' &&
+        (req.headers.origin===undefined || req.headers.origin==='t3code://app')) {
       res.setHeader('Access-Control-Allow-Origin','t3code://app');
       res.setHeader('Cache-Control','no-store');
       if (req.method==='OPTIONS') {
-        res.writeHead(204,{'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'X-Monitor-Action'}).end();
+        res.writeHead(204,{'Access-Control-Allow-Methods':'POST',
+          'Access-Control-Allow-Headers':'X-Monitor-Action, X-Monitor-Token'}).end();
         return;
       }
       const action=req.headers['x-monitor-action'];
       if (req.method==='POST' && (action==='check' || /^install-[a-f0-9]{64}$/.test(action))) {
         req.resume();
+        const token=req.headers['x-monitor-token'];
+        if (!/^[a-f0-9]{64}$/.test(token) || !/^[a-f0-9]{64}$/.test(maintenance.token) ||
+            !timingSafeEqual(Buffer.from(token),Buffer.from(maintenance.token))) {
+          res.writeHead(403).end();
+          return;
+        }
         try {
-          const result=await maintenance(action);
+          const result=await maintenance.request(action);
           res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
         } catch { res.writeHead(500).end(); }
         return;

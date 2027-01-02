@@ -9,7 +9,7 @@ import { listen } from '../backend/otel.mjs';
 import { acquire } from './lock.mjs';
 import { dataDir, measurements } from '../backend/measurements.mjs';
 import { Worker } from 'node:worker_threads';
-import { createUpdater } from './update.mjs';
+import { createMaintenance } from './maintenance.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const marker=path.join(root,'dist','.t3-monitor');
 const resources=path.join(process.env.LOCALAPPDATA || '', 'Programs','t3code','resources');
@@ -21,20 +21,10 @@ const stamp=file=>fs.statSync(file,{throwIfNoEntry:false})?.mtimeMs;
 const once=process.argv.includes('--once');
 let lease,store,server,timer,stopping=false,pending=false;
 let worker,busy=false,build,previous,last=0,nextRetry=0,archiveTime;
-let updateHandler,maintenanceTask;
-async function maintenance(action) {
-  if (stopping || maintenanceTask) return {status:'updateBusy'};
-  try {
-    maintenanceTask=updateHandler(action);
-    const result=await maintenanceTask;
-    if (result.status==='updateReady') {
-      try {
-        const module=await import('./update.mjs?hot='+Date.now());
-        updateHandler=module.createUpdater(root,resources);
-      } catch { /* The built version can be used after the next managed-service start. */ }
-    }
-    return result;
-  } finally { maintenanceTask=null; }
+let maintenance;
+function publishMaintenance() {
+  try { maintenance?.publish(server.address().port); }
+  catch (error) { console.error('Maintenance:',error.code || error.name); }
 }
 function release() {
   if (!lease) return;
@@ -50,9 +40,8 @@ async function stop() {
   if (stopping) return;
   stopping=true;
   clearTimeout(timer);
-  if (worker) await worker.terminate();
   // Keep the lease until an in-flight install has committed or rolled back.
-  await maintenanceTask?.catch(()=>{});
+  await Promise.all([maintenance?.close(),worker?.terminate()]);
   release();
   process.exit(process.exitCode || 0);
 }
@@ -84,8 +73,16 @@ function start() {
       return;
     }
     if (once) return ready();
-    updateHandler=createUpdater(root,resources);
-    server=listen({record(id,row) {store.record(id,row);pending=true;}},undefined,maintenance);
+    const owner=maintenance=createMaintenance(root,resources);
+    server=listen({record(id,row) {store.record(id,row);pending=true;}},undefined,{
+      token:owner.token,
+      async request(action) {
+        if (stopping || owner!==maintenance || !lease) return {status:'updateBusy'};
+        const result=await owner.request(action);
+        if (result.status==='updateReady') publishMaintenance();
+        return result;
+      },
+    });
     server.once('listening',ready);
     server.once('error',retry);
   } catch (error) { retry(error); }
@@ -100,6 +97,7 @@ function retry(error) {
 function ready() {
   try {
     store=measurements();
+    publishMaintenance();
     fs.writeFileSync(pidFile,String(process.pid));
     archiveTime=fs.existsSync(archiveVersion)?fs.readFileSync(archiveVersion,'utf8'):'';
     tick();
@@ -107,12 +105,16 @@ function ready() {
 }
 function tick() {
   try {
+    if (maintenance && !fs.existsSync(path.join(root,'dist','monitor','maintenance.json'))) publishMaintenance();
     if (busy) return;
     const stat=fs.statSync(archive,{throwIfNoEntry:false});
     const mtime=stat && stat.mtimeMs+':'+stat.size;
-    if (mtime && mtime!==archiveTime && Date.now()>=nextRetry) {
+    if (mtime && mtime!==archiveTime && Date.now()>=nextRetry && !maintenance?.busy) {
       const result=spawnSync(process.execPath,['scripts/build.mjs',resources],{cwd:root,windowsHide:true,stdio:['ignore','ignore','inherit']});
-      if ([0,2].includes(result.status)) archiveTime=mtime;
+      if ([0,2].includes(result.status)) {
+        archiveTime=mtime;
+        publishMaintenance();
+      }
       else nextRetry=Date.now()+60000;
     }
     if (!fs.existsSync(marker)) return;

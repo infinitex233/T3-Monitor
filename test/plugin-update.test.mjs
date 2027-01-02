@@ -46,6 +46,7 @@ test('manual updates bind a confirmed Release tag, preserve edits and retry a fa
       return run(file,args,opts);
     }
     assert.deepEqual(args,['scripts/build.mjs','test','--require-monitor']);
+    if(fail==='edit') fs.writeFileSync(path.join(local,'mine'),'during build');
     if(fail)throw new Error();
     build();
   },{fetch});
@@ -73,11 +74,27 @@ test('manual updates bind a confirmed Release tag, preserve edits and retry a fa
   assert.equal(current('rev-parse','HEAD'),head);
   fs.unlinkSync(path.join(local,'mine'));
   assert.equal((await update(install)).status,'updateBuild');
-  assert.equal(current('rev-parse','HEAD'),next.sha);
+  assert.equal(current('rev-parse','HEAD'),head);
+  assert.equal(current('status','--porcelain'),'');
+  assert.equal((await update('check')).rebuild,false);
+  fail='edit';
+  assert.equal((await update(install)).status,'updateChanged');
+  assert.equal(fs.readFileSync(path.join(local,'mine'),'utf8'),'during build');
+  fs.unlinkSync(path.join(local,'mine'));
+  // Recover a checkout left ahead of dist without discarding user changes.
   assert.equal((await update('check')).rebuild,true);
   fail=false;
   assert.equal((await update(install)).status,'updateReady');
   assert.equal((await update('check')).status,'upToDateMsg');
+});
+
+test('ZIP rollback preserves files edited while a build is running',t=>{
+  const root=unpack(t,bundle('0.1.1'));
+  const transaction=installReleaseArchive(root,bundle('0.1.2'),'0.1.2');
+  const file=path.join(root,'scripts/build.mjs');
+  fs.writeFileSync(file,'concurrent changes');
+  assert.throws(()=>transaction.rollback(),error=>error.code==='DIRTY');
+  assert.equal(fs.readFileSync(file,'utf8'),'concurrent changes');
 });
 
 function bundle(version,extra={}) {
@@ -103,6 +120,20 @@ function unpack(t,archive) {
   }
   return root;
 }
+
+test('ZIP rollback preserves dangling links created at removed file paths',t=>{
+  const root=unpack(t,bundle('0.1.2',{'src/old.js':'old'}));
+  const transaction=installReleaseArchive(root,bundle('0.1.3'),'0.1.3');
+  const file=path.join(root,'src/old.js'),target=path.join(root,'missing');
+  try { fs.symlinkSync(target,file,'file'); }
+  catch (error) {
+    if (error.code==='EPERM' && process.platform==='win32') return t.skip('File symlinks unavailable');
+    throw error;
+  }
+  assert.throws(()=>transaction.rollback(),error=>error.code==='DIRTY');
+  assert(fs.lstatSync(file).isSymbolicLink());
+  assert.equal(fs.existsSync(target),false);
+});
 
 test('release ZIP updates protect local files and refuse unexpected or unsafe targets',t=>{
   const root=unpack(t,bundle('0.1.1',{'src/old.js':'old'}));
@@ -150,12 +181,16 @@ test('release ZIP installations verify asset digest, roll back a failed build an
     assert.equal(file,process.execPath);
     assert.equal(JSON.parse(fs.readFileSync(path.join(root,'package.json'))).version,'0.1.2');
     if (++attempts===1) throw new Error('synthetic build failure');
+    if (attempts===2) {
+      fs.unlinkSync(built);
+      throw new Error('build metadata disappeared');
+    }
     fs.writeFileSync(built,JSON.stringify({version:'0.1.2'}));
   },{fetch});
   const offer=await update('check');
   assert.equal(offer.status,'available');
   const install='install-'+offer.id;
-  assert.equal((await update(install)).status,'updateRetry');
+  assert.equal((await update(install)).status,'updateDownload');
   assert.equal(attempts,0);
   download=archive;
   asset.digest='sha256:'+'0'.repeat(64);
@@ -164,23 +199,101 @@ test('release ZIP installations verify asset digest, roll back a failed build an
   assert.equal((await update(install)).status,'updateBuild');
   assert.equal(JSON.parse(fs.readFileSync(path.join(root,'package.json'))).version,'0.1.1');
   const retry=await update('check');
-  assert.equal((await update('install-'+retry.id)).status,'updateReady');
-  assert.equal(attempts,2);
+  assert.equal((await update('install-'+retry.id)).status,'updateUnconfirmed');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'package.json'))).version,'0.1.2');
+  fs.writeFileSync(built,JSON.stringify({version:'0.1.1'}));
+  const rebuild=await update('check');
+  assert.equal(rebuild.rebuild,true);
+  assert.equal((await update('install-'+rebuild.id)).status,'updateReady');
+  assert.equal(attempts,3);
   assert.equal((await update('check')).status,'upToDateMsg');
+});
+
+test('ZIP rebuild after an interrupted rollback protects edits and never reports the old frontend as current',async t=>{
+  const root=unpack(t,bundle('0.1.2'));
+  const archive=bundle('0.1.3');
+  const asset={name:'t3-monitor.zip',size:archive.length,digest:'sha256:'+sha256(archive),
+    browser_download_url:'https://github.com/infinitex233/T3-Monitor/releases/download/v0.1.3/t3-monitor.zip'};
+  const fetch=async url=>url===asset.browser_download_url ? new Response(archive) :
+    Response.json({tag_name:'v0.1.3',draft:false,prerelease:false,assets:[asset]});
+  const built=path.join(root,'dist/monitor/package.json');
+  fs.mkdirSync(path.dirname(built),{recursive:true});
+  fs.writeFileSync(built,JSON.stringify({version:'0.1.2'}));
+  const file=path.join(root,'scripts/build.mjs');
+  let attempts=0;
+  const updater=()=>createUpdater(root,'test',async()=>{
+    if (++attempts===1) {
+      fs.writeFileSync(file,'local edit');
+      throw new Error('build failed');
+    }
+    fs.writeFileSync(built,JSON.stringify({version:'0.1.3'}));
+  },{fetch});
+  const first=updater();
+  const install='install-'+(await first('check')).id;
+  assert.equal((await first(install)).status,'updateChanged');
+  assert.equal((await updater()('check')).status,'updateDirty');
+  assert.equal(fs.readFileSync(file,'utf8'),'local edit');
+  const restore=()=>fs.writeFileSync(file,readZip(archive).get('t3-monitor/scripts/build.mjs'));
+  restore();
+  const pkg=path.join(root,'package.json');
+  fs.writeFileSync(pkg,JSON.stringify({name:'t3-monitor',version:'0.1.4'}));
+  assert.equal((await updater()('check')).status,'updateDirty');
+  fs.writeFileSync(pkg,readZip(archive).get('t3-monitor/package.json'));
+  const retry=updater();
+  assert.equal((await retry('check')).rebuild,true);
+  fs.writeFileSync(file,'later edit');
+  assert.equal((await retry(install)).status,'updateDirty');
+  assert.equal(fs.readFileSync(file,'utf8'),'later edit');
+  assert.equal(attempts,1);
+  restore();
+  const clean=updater();
+  assert.equal((await clean('check')).rebuild,true);
+  assert.equal((await clean(install)).status,'updateReady');
+  assert.equal(attempts,2);
+  assert.deepEqual(await updater()('check'),{status:'upToDateMsg',version:'0.1.3'});
+});
+
+test('ZIP rebuild failure reports an unconfirmed frontend when build metadata disappears',async t=>{
+  const root=unpack(t,bundle('0.1.3'));
+  const archive=bundle('0.1.3');
+  const asset={name:'t3-monitor.zip',size:archive.length,digest:'sha256:'+sha256(archive),
+    browser_download_url:'https://github.com/infinitex233/T3-Monitor/releases/download/v0.1.3/t3-monitor.zip'};
+  const fetch=async url=>url===asset.browser_download_url ? new Response(archive) :
+    Response.json({tag_name:'v0.1.3',draft:false,prerelease:false,assets:[asset]});
+  const built=path.join(root,'dist/monitor/package.json');
+  fs.mkdirSync(path.dirname(built),{recursive:true});
+  fs.writeFileSync(built,JSON.stringify({version:'0.1.2'}));
+  const update=createUpdater(root,'test',async()=>{
+    fs.unlinkSync(built);
+    throw new Error('synthetic rebuild failure after replacing frontend');
+  },{fetch});
+  const offer=await update('check');
+  assert.equal(offer.rebuild,true);
+  assert.equal((await update('install-'+offer.id)).status,'updateUnconfirmed');
 });
 
 test('maintenance accepts only fixed desktop actions separately from OTLP',async t=>{
   const seen=[];
-  const server=listen({},{port:0,route:'/telemetry'},action=>{seen.push(action);return {status:'ok'};});
+  const token='a'.repeat(64);
+  const server=listen({},{port:0,route:'/telemetry'},{token,request(action){seen.push(action);return {status:'ok'};}});
   await once(server,'listening');t.after(()=>server.close());
-  const send=(origin,action,method='POST')=>fetch('http://127.0.0.1:'+server.address().port+'/t3-monitor/update',
-    {method,headers:{origin,'x-monitor-action':action,connection:'close'}});
+  const send=(origin,action,method='POST',key=token)=>fetch('http://127.0.0.1:'+server.address().port+'/t3-monitor/update',
+    {method,headers:{...(origin===undefined?{}:{origin}),'x-monitor-action':action,connection:'close',
+      ...(key?{'x-monitor-token':key}:{})}});
   const app='t3code://app';
   assert.equal((await send('https://example.invalid','check')).status,404);
   assert.equal((await send(app,'install-other')).status,404);
   assert.equal((await send(app,'install-'+ 'a'.repeat(40))).status,404);
-  assert.equal((await send(app,'check','OPTIONS')).status,204);
+  assert.equal((await send('null','check')).status,404);
+  for (const origin of [app,undefined]) {
+    const preflight=await send(origin,'check','OPTIONS',null);
+    assert.equal(preflight.status,204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'),app);
+    assert.match(preflight.headers.get('access-control-allow-headers'),/X-Monitor-Token/i);
+    assert.equal((await send(origin,'check','POST',null)).status,403);
+    assert.equal((await send(origin,'install-'+'a'.repeat(64),'POST','b'.repeat(64))).status,403);
+  }
   assert.equal((await send(app,'check')).status,200);
-  assert.equal((await send(app,'install-'+ 'a'.repeat(64))).status,200);
+  assert.equal((await send(undefined,'install-'+ 'a'.repeat(64))).status,200);
   assert.deepEqual(seen,['check','install-'+ 'a'.repeat(64)]);
 });

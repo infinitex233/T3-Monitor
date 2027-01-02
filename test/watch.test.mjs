@@ -45,6 +45,15 @@ test('MCP hands off a single collector, including after abrupt shutdown',{timeou
     CODEX_HOME:path.join(temp,'codex'),LOCALAPPDATA:path.join(temp,'local')};
   const options={cwd:temp,env,windowsHide:true};
   const pidFile=path.join(data,'collector.pid');
+  const credential=path.join(temp,'dist','monitor','maintenance.json');
+  const capability=()=>JSON.parse(fs.readFileSync(credential,'utf8'));
+  const check=async token=>fetch('http://127.0.0.1:'+port+'/t3-monitor/update',
+    {method:'POST',headers:{'X-Monitor-Token':token,'X-Monitor-Action':'check',Connection:'close'}});
+  // Exercise the actual supervisor and HTTP transport without contacting GitHub.
+  const updater=path.join(temp,'scripts','update.mjs');
+  const replaceUpdater=status=>fs.writeFileSync(updater,
+    'export const createUpdater=()=>async()=>({status:'+JSON.stringify(status)+'});');
+  replaceUpdater('first');
   const owner=()=>{try{return Number(fs.readFileSync(pidFile));}catch{return null;}};
   const refresh=()=>spawnSync(process.execPath,['scripts/watch.mjs','--once'],{...options,encoding:'utf8',timeout:4000});
   let stderr='';
@@ -69,6 +78,25 @@ test('MCP hands off a single collector, including after abrupt shutdown',{timeou
   }
   const first=await launch();
   await until(()=>owner()===first.child.pid);
+  const initial=capability();
+  assert.equal(initial.port,port);
+  assert.match(initial.token,/^[a-f0-9]{64}$/);
+  assert.equal((await (await check(initial.token)).json()).status,'first');
+  replaceUpdater('second');
+  assert.equal((await (await check(initial.token)).json()).status,'second');
+  fs.writeFileSync(updater,`export function createUpdater() {
+    let checked=false;
+    return async action=>{
+      if (action==='check') { checked=true; return {status:'available'}; }
+      return {status:checked?'updateReady':'missingOffer'};
+    };
+  }`);
+  assert.equal((await (await check(initial.token)).json()).status,'available');
+  replaceUpdater('third');
+  const install=await fetch('http://127.0.0.1:'+port+'/t3-monitor/update',{method:'POST',
+    headers:{'X-Monitor-Token':initial.token,'X-Monitor-Action':'install-'+'c'.repeat(64),Connection:'close'}});
+  assert.equal((await install.json()).status,'updateReady');
+  assert.equal((await (await check(initial.token)).json()).status,'third');
   const url='http://127.0.0.1:'+port+'/t3-monitor/'+fs.readFileSync(path.join(data,'receiver'),'utf8')+'/v1/logs';
   const post=()=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Connection':'close'},
     body:'{"resourceLogs":[]}',signal:AbortSignal.timeout(1500)});
@@ -80,6 +108,9 @@ test('MCP hands off a single collector, including after abrupt shutdown',{timeou
   first.child.stdin.end();
   await first.ended;
   await until(()=>owner()===second.child.pid);
+  assert.notEqual(capability().token,initial.token);
+  assert.equal((await check(initial.token)).status,403);
+  assert.equal((await check(capability().token)).status,200);
   assert.equal((await post()).status,200);
   const snapshots=path.join(temp,'dist','monitor','local');
   const findIndex=()=>fs.existsSync(snapshots) && fs.readdirSync(snapshots)
@@ -89,23 +120,28 @@ test('MCP hands off a single collector, including after abrupt shutdown',{timeou
   second.child.kill('SIGKILL');
   await second.ended;
   await until(()=>owner()===third.child.pid);
+  const thirdToken=capability().token;
   assert.equal((await post()).status,200);
   // A successful frontend build replaces the marker. The same MCP owner
   // must start a fresh worker even if the source database hasn't changed.
   const index=findIndex();
   fs.unlinkSync(index);
+  fs.unlinkSync(credential);
   const newer=new Date(Date.now()+5000);
   fs.utimesSync(marker,newer,newer);
-  await until(findIndex);
+  await until(()=>findIndex() && fs.existsSync(credential));
+  assert.equal(capability().token,thirdToken);
   assert.equal(owner(),third.child.pid);
   assert.equal((await post()).status,200);
   third.child.stdin.end();
   await third.ended;
+  assert.equal(fs.existsSync(credential),false);
   assert.equal(owner(),null);
   await assert.rejects(post());
   fs.unlinkSync(index);
   const result=refresh();
   assert.equal(result.status,0,result.stderr);
+  assert.equal(fs.existsSync(credential),false);
   assert.equal(fs.readFileSync(index,'utf8'),'{}');
   assert.equal(owner(),null);
 });

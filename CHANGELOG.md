@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.1.3
+
+### 更新内容
+
+1. **修复一键更新**　解决部分 T3 Code Nightly 无法检查更新的问题。若安装时连接中断，面板会提示核对结果，避免重复安装。
+2. **精简实时活动**　运行状态用圆点表示，等待确认时保留文字。子代理数量移到标题旁，模型与耗时分列对齐。
+3. **上下文标签单行显示**　放不下的代理收进右侧的 `+N`，选中的代理始终可见。窄屏下为明细留出更多空间，减少底部文字截断。
+4. **从旧版升级**　若 v0.1.2 无法检查更新，请先手动升级。升级后请在会话空闲时重新连接一次 `t3-monitor`，并重新加载前端。
+
+### What's Changed
+
+1. **Reliable update checks.** Fixed update checks on affected T3 Code Nightly builds. If the connection drops during installation, Monitor prompts you to verify the result instead of repeating the install.
+2. **Compact live activity.** A dot indicates a running session. Approval requests keep their text. Subagent counts sit beside session titles, with models and elapsed times in aligned columns.
+3. **Single-row context labels.** Extra agents fold into `+N` on the right. The selected agent stays visible. On narrow screens, more room for request details helps prevent clipped text.
+4. **Upgrading from earlier versions.** If v0.1.2 cannot check for updates, upgrade manually. After upgrading, reconnect `t3-monitor` once while sessions are idle and reload the frontend.
+
+[Full Changelog](https://github.com/infinitex233/T3-Monitor/compare/v0.1.2...v0.1.3)
+
 ## v0.1.2
 
 ### 更新内容

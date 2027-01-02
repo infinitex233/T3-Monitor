@@ -4,9 +4,7 @@ import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-// The MCP process stays connected across updates. Reload the archive codec
-// alongside the updater instead of keeping the first version in Node's cache.
-const {readZip,sha256,releasePath}=await import('../shared/release-archive.mjs'+new URL(import.meta.url).search);
+import { readZip, sha256, releasePath } from '../shared/release-archive.mjs';
 
 const exec=promisify(execFile);
 const repository='infinitex233/T3-Monitor';
@@ -103,14 +101,15 @@ function targetFor(root,relative) {
   return target;
 }
 
-export function installReleaseArchive(root,archive,expectedVersion) {
+function readManagedInstall(root) {
   if (fs.lstatSync(root).isSymbolicLink()) throw fail('DIRTY','Installation root is a symbolic link');
-  const {entries,manifest}=validateBundle(archive,expectedVersion);
   const marker=path.join(root,'.t3-release-manifest.json');
   if (!fs.lstatSync(marker,{throwIfNoEntry:false})?.isFile()) throw fail('PACKAGE','Missing release manifest');
-  let previous;
-  try { previous=JSON.parse(fs.readFileSync(marker,'utf8')); }
-  catch { throw fail('PACKAGE','Install from the release ZIP first, or use the Git checkout updater'); }
+  let previous,previousMarker;
+  try {
+    previousMarker=fs.readFileSync(marker);
+    previous=JSON.parse(previousMarker);
+  } catch { throw fail('PACKAGE','Install from the release ZIP first, or use the Git checkout updater'); }
   if (previous?.format!==1 || !Array.isArray(previous.files) || previous.files.length>10000 || !version.test(previous.version)) throw fail('PACKAGE','Installed release manifest is invalid');
   const oldFiles=new Map(),names=new Set();
   for (const row of previous.files) {
@@ -126,12 +125,27 @@ export function installReleaseArchive(root,archive,expectedVersion) {
   }
   if (!oldFiles.has('package.json') || JSON.parse(oldFiles.get('package.json')).version!==previous.version)
     throw fail('PACKAGE','Installed release version mismatch');
+  return {marker,previousMarker,oldFiles};
+}
+
+// Replace the directory entry on restore as well. Never follow a link that
+// appeared at the destination after the initial check.
+function replaceFile(target,data) {
+  const temp=target+'.t3-update-'+randomUUID();
+  fs.writeFileSync(temp,data,{flag:'wx'});
+  try { fs.renameSync(temp,target); }
+  finally { fs.rmSync(temp,{force:true}); }
+}
+
+export function installReleaseArchive(root,archive,expectedVersion) {
+  const {entries,manifest}=validateBundle(archive,expectedVersion);
+  const {marker,previousMarker,oldFiles}=readManagedInstall(root);
   const nextFiles=new Map(manifest.files.map(row=>[row.path,entries.get('t3-monitor/'+row.path)]));
   for (const name of nextFiles.keys()) {
     if (!oldFiles.has(name) && fs.lstatSync(targetFor(root,name),{throwIfNoEntry:false}))
       throw fail('DIRTY','Unmanaged file blocks update');
   }
-  const previousMarker=fs.readFileSync(marker);
+  const nextFilesMarker=entries.get('t3-monitor/.t3-release-manifest.json');
   const written=new Set();
   let settled=false;
   const restore=()=>{
@@ -144,9 +158,9 @@ export function installReleaseArchive(root,archive,expectedVersion) {
     for (const [name,data] of oldFiles) {
       const target=targetFor(root,name);
       fs.mkdirSync(path.dirname(target),{recursive:true});
-      fs.writeFileSync(target,data);
+      replaceFile(target,data);
     }
-    fs.writeFileSync(marker,previousMarker);
+    replaceFile(marker,previousMarker);
   };
   try {
     for (const [name,data] of nextFiles) {
@@ -155,19 +169,35 @@ export function installReleaseArchive(root,archive,expectedVersion) {
       if (stat && (!stat.isFile() || stat.isSymbolicLink()) ) throw fail('DIRTY','Unexpected release target');
       if (stat && !oldFiles.has(name)) throw fail('DIRTY','Unmanaged file blocks update');
       fs.mkdirSync(path.dirname(target),{recursive:true});
-      const temp=target+'.t3-update-'+randomUUID();
-      fs.writeFileSync(temp,data,{flag:'wx'});
-      try { fs.renameSync(temp,target); }
-      finally { fs.rmSync(temp,{force:true}); }
+      replaceFile(target,data);
       written.add(name);
     }
     for (const name of oldFiles.keys()) if (!nextFiles.has(name)) fs.rmSync(targetFor(root,name),{force:true});
-    fs.writeFileSync(marker,entries.get('t3-monitor/.t3-release-manifest.json'));
+    replaceFile(marker,nextFilesMarker);
   } catch (error) {
     try { restore(); } catch { throw fail('ROLLBACK','Update failed and rollback needs attention'); }
     throw error;
   }
-  return {rollback:restore,commit(){settled=true;}};
+  return {
+    rollback(){
+      if (settled) return;
+      // A build can take long enough for the user to start editing files.
+      // Never replace those edits with our in-memory backup.
+      for (const [name,data] of nextFiles) {
+        const file=targetFor(root,name);
+        if (!fs.lstatSync(file,{throwIfNoEntry:false})?.isFile() || !fs.readFileSync(file).equals(data))
+          throw fail('DIRTY','Files changed during build');
+      }
+      for (const name of oldFiles.keys()) {
+        if (!nextFiles.has(name) && fs.lstatSync(targetFor(root,name),{throwIfNoEntry:false}))
+          throw fail('DIRTY','File recreated during build');
+      }
+      if (!fs.lstatSync(marker,{throwIfNoEntry:false})?.isFile() || !fs.readFileSync(marker).equals(nextFilesMarker))
+        throw fail('DIRTY','Manifest changed during build');
+      restore();
+    },
+    commit(){settled=true;},
+  };
 }
 
 export function createUpdater(root,resources,run=exec,deps={}) {
@@ -189,7 +219,8 @@ export function createUpdater(root,resources,run=exec,deps={}) {
       if (hasGit && !await branchOK()) return {status:'updateBranch'};
       const installed=read('package.json'),built=read('dist/monitor/package.json');
       if (!version.test(installed) || !version.test(built)) return {status:'updateRetry'};
-      const needsBuild=hasGit && newer(installed,built);
+      const needsBuild=newer(installed,built);
+      if (needsBuild && !hasGit && !install) readManagedInstall(root);
       const latest=await latestRelease(fetcher,needsBuild ? built : installed);
       if (!newer(latest.version,installed) && !(needsBuild && installed===latest.version))
         return {status:'upToDateMsg',version:built};
@@ -206,7 +237,7 @@ export function createUpdater(root,resources,run=exec,deps={}) {
         pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
         if (pkg.name!=='t3-monitor') return {status:'updateRetry'};
       }
-      const rebuild=hasGit && installed===latest.version && newer(installed,built) && head===sha;
+      const rebuild=needsBuild && installed===latest.version && (!hasGit || head===sha);
       if (!rebuild && !newer(latest.version,installed)) return {status:'updateBranch'};
       if (!install) {
         offer={...latest,sha,head,hasGit,installed};
@@ -223,21 +254,51 @@ export function createUpdater(root,resources,run=exec,deps={}) {
           await git('merge','--ff-only','--no-overwrite-ignore',sha);
         }
       }
-      const archive=hasGit ? null : await releaseArchive(fetcher,latest);
+      let archive;
+      if (!hasGit) {
+        try { archive=await releaseArchive(fetcher,latest); }
+        catch { return {status:'updateDownload'}; }
+      }
       let transaction;
       try {
-        if (archive) transaction=installReleaseArchive(root,archive,latest.version);
+        if (archive && rebuild) {
+          // A failed build can leave newer sources in place when rollback
+          // protected a user's edit. Recheck each file and the published
+          // manifest immediately before rebuilding, without rewriting sources.
+          const {entries}=validateBundle(archive,latest.version);
+          const {previousMarker}=readManagedInstall(root);
+          if (!previousMarker.equals(entries.get('t3-monitor/.t3-release-manifest.json')))
+            throw fail('DIRTY','Installed manifest differs from release');
+        } else if (archive) transaction=installReleaseArchive(root,archive,latest.version);
         await run(process.execPath,['scripts/build.mjs',resources,'--require-monitor'],{...options,timeout:0});
         if (read('dist/monitor/package.json')!==latest.version) throw fail('BUILD','Version mismatch after build');
         transaction?.commit();
       } catch (error) {
-        try { transaction?.rollback(); } catch { return {status:'updateRollback'}; }
+        // Roll back sources only when we can confirm the original frontend
+        // is still installed. A missing or unreadable build is inconclusive.
+        if (transaction || hasGit || rebuild) {
+          try {
+            if (read('dist/monitor/package.json')!==built) return {status:'updateUnconfirmed'};
+          } catch { return {status:'updateUnconfirmed'}; }
+        }
+        try {
+          if (hasGit && !rebuild) {
+            if (!await branchOK() || await git('rev-parse','HEAD')!==sha ||
+                await git('status','--porcelain','--untracked-files=all'))
+              return {status:'updateChanged'};
+            await git('reset','--keep',head);
+          }
+          transaction?.rollback();
+        } catch (rollback) {
+          return {status:rollback.code==='DIRTY'?'updateChanged':'updateRollback'};
+        }
         return {status:error?.code==='DIRTY'?'updateDirty':error?.code==='PACKAGE'?'updatePackage':
-          error?.code==='ROLLBACK'?'updateRollback':error?.code==='ARCHIVE'?'updateRetry':'updateBuild'};
+          error?.code==='ROLLBACK'?'updateRollback':error?.code==='ARCHIVE'?'updateDownload':'updateBuild'};
       }
       offer=undefined;
       return {status:'updateReady',version:latest.version};
-    } catch { return {status:'updateRetry'}; }
-    finally { busy=false; }
+    } catch (error) {
+      return {status:error?.code==='DIRTY'?'updateDirty':error?.code==='PACKAGE'?'updatePackage':'updateRetry'};
+    } finally { busy=false; }
   };
 }

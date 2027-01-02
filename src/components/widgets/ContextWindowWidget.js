@@ -25,18 +25,54 @@ import {
 import { uiStore } from '../../store/uiStore.js';
 import { ContextSegmentMeter, EXTRA_CONTEXT_CHANNELS } from '../ui/ContextSegmentMeter.js';
 
-const CTX_PILL_BASE_PAD_PX = 14;
-const CTX_CJK_CHAR_PX = 11;
-const CTX_ASCII_CHAR_PX = 6.1;
-const CTX_PILL_GAP_PX = 4;
-const CTX_DEFAULT_BAR_WIDTH_PX = 310;
+function createPill() {
+  const labelSpan = h('span', { className: 'ctx-pill-label' });
+  const chevronEl = createSvgIcon('chevron-down', { size: 11, className: 'ctx-toggle-chevron' });
+  const btn = h('button', { type: 'button', className: 'ctx-agent-pill' }, [labelSpan, chevronEl]);
+  return { el: btn, refs: { btn, labelSpan, chevronEl } };
+}
 
-function estimateCtxPillWidth(text, withChevron = false) {
-  let w = CTX_PILL_BASE_PAD_PX + (withChevron ? 14 : 0);
-  for (const ch of String(text || '')) {
-    w += ch.charCodeAt(0) > 255 ? CTX_CJK_CHAR_PX : CTX_ASCII_CHAR_PX;
+// Measure intrinsic button widths in one layout pass, including the selected font weight.
+// A hidden sibling keeps the real buttons (and keyboard focus) intact.
+function measurePills(group, items, moreLabel) {
+  const probe = group.cloneNode(false);
+  probe.style.cssText = 'position:absolute;visibility:hidden;width:max-content;flex-wrap:nowrap';
+  const sample = (label, active, toggle) => {
+    const { el, refs } = createPill();
+    patchText(refs.labelSpan, label);
+    patchAttr(refs.chevronEl, 'hidden', !toggle);
+    patchClasses(el, { 'is-active': active, 'is-more-toggle': toggle });
+    probe.append(el);
+    return el;
+  };
+  const pills = items.map(item => sample(item.label, item.isActive, false));
+  const toggles = [];
+  for (let n = 1; n < items.length; n *= 10) toggles.push(sample(moreLabel(n), false, true));
+  group.after(probe);
+  const gap = parseFloat(getComputedStyle(probe).columnGap);
+  const width = el => parseFloat(getComputedStyle(el).width) + gap;
+  const sizes = { gap, pills: pills.map(width), toggles: toggles.map(width) };
+  probe.remove();
+  return sizes;
+}
+
+function fitPills(items, { pills, toggles, gap }, available) {
+  let used = pills.reduce((sum, width) => sum + width, -gap);
+  const fullWidth = used;
+  const keep = items.slice();
+  // Keep Auto, the main agent and the selected agent, in their original order.
+  for (let i = items.length - 1; i >= 2; i--) {
+    const hidden = items.length - keep.length;
+    const reserve = hidden ? toggles[String(hidden).length - 1] : 0;
+    if (used + reserve <= available) break;
+    if (items[i].isActive) continue;
+    used -= pills[i];
+    keep.splice(i, 1);
   }
-  return Math.ceil(w);
+  // A labelled disclosure in the classic theme may be wider than the only
+  // item it would hide. Let the original labels wrap in that case.
+  if (items.length - keep.length === 1 && used + toggles[0] >= fullWidth) return items;
+  return keep;
 }
 
 /**
@@ -321,6 +357,7 @@ export const ContextWindowWidget = defineComponent({
     let ctxCollapseTimer = null;
     let lastCascadeId = '';
     let cachedBarWidth = 0;
+    let pillSizes = null;
 
     function syncLegendVisibility() {
       patchAttr(ctxLegendGrid, 'hidden', !ctxLegendExpanded);
@@ -364,15 +401,7 @@ export const ContextWindowWidget = defineComponent({
       const curLocale = getEffectiveLocale();
       patchText(titleTextEl, t('module.context'));
 
-      let availRowWidth = CTX_DEFAULT_BAR_WIDTH_PX;
       if (interactiveInspector) {
-        const measuredWidth =
-          ctxInspectorBar.clientWidth || (ctxPanel.clientWidth ? ctxPanel.clientWidth - 24 : 0);
-        if (measuredWidth > 160) {
-          cachedBarWidth = measuredWidth;
-        }
-        availRowWidth = cachedBarWidth > 160 ? cachedBarWidth : CTX_DEFAULT_BAR_WIDTH_PX;
-
         const currentCascadeId = data?.activeConversation?.cascadeId || '';
         if (currentCascadeId !== lastCascadeId) {
           if (lastCascadeId) {
@@ -431,17 +460,15 @@ export const ContextWindowWidget = defineComponent({
             badgeText: aggregated?.activeAgentBadge,
           });
 
-          const pillItems = [
-            {
-              key: 'auto',
-              label: glass ? t('ctx.followShort') : t('ctx.followActive', { badge: activeBadgeText }),
-              title: glass
-                ? `${t('ctx.followActive', { badge: activeBadgeText })} · ${t('ctx.followActiveTitle')}`
-                : t('ctx.followActiveTitle'),
-              isActive: effectiveCtxScope === 'auto',
-              mode: 'ctx-only',
-            },
-          ];
+          const follow = {
+            key: 'auto',
+            label: glass ? t('ctx.followShort') : t('ctx.followActive', { badge: activeBadgeText }),
+            title: glass
+              ? `${t('ctx.followActive', { badge: activeBadgeText })} · ${t('ctx.followActiveTitle')}`
+              : t('ctx.followActiveTitle'),
+            isActive: effectiveCtxScope === 'auto',
+            mode: 'ctx-only',
+          };
 
           const allAgentPills = agents.map((ag) => {
             const agPct = ag.contextUsedPct ?? ag.context?.usedPct;
@@ -458,83 +485,40 @@ export const ContextWindowWidget = defineComponent({
             };
           });
 
-          const firstPillWidth =
-            pillItems.length > 0 ? estimateCtxPillWidth(pillItems[0].label) : 0;
-          const totalAllWidth = allAgentPills.reduce(
-            (sum, p) => sum + CTX_PILL_GAP_PX + estimateCtxPillWidth(p.label),
-            firstPillWidth
-          );
-          const needsCollapse = totalAllWidth > availRowWidth && allAgentPills.length > 2;
-
-          if (needsCollapse && !ctxPillsExpanded) {
-            const moreLabel = count => glass ? `+${count}` : t('ctx.expandMore', { count });
-            const toggleSample = moreLabel(allAgentPills.length);
-            const toggleReservePx = CTX_PILL_GAP_PX + estimateCtxPillWidth(toggleSample, true);
-            let usedW = firstPillWidth;
-            let fitCount = 0;
-            for (let i = 0; i < allAgentPills.length; i += 1) {
-              const pw = CTX_PILL_GAP_PX + estimateCtxPillWidth(allAgentPills[i].label);
-              if (fitCount >= 1 && usedW + pw + toggleReservePx > availRowWidth) {
-                break;
-              }
-              usedW += pw;
-              fitCount += 1;
+          const moreLabel = count => glass ? `+${count}` : t('ctx.expandMore', { count });
+          const all = [follow, ...allAgentPills];
+          const width = ctxInspectorBar.clientWidth;
+          cachedBarWidth = width;
+          let visible = all;
+          if (width > 0) {
+            const signature = [glass, isModernUiActiveForElement(ctxPanel), curLocale, data.settings?.fontScale,
+              ...all.map(item => `${item.isActive}:${item.label}`)].join('|');
+            if (pillSizes?.signature !== signature) {
+              pillSizes = { signature, ...measurePills(ctxPillGroup, all, moreLabel) };
             }
-            const maxKeep = Math.max(1, allAgentPills.length - 2);
-            const maxCollapsedCount = Math.max(1, Math.min(maxKeep, fitCount));
-            const visibleAgentPills = allAgentPills.slice(0, maxCollapsedCount);
-            const activeHiddenPill = allAgentPills
-              .slice(maxCollapsedCount)
-              .find((p) => p.isActive);
-            if (activeHiddenPill) {
-              if (visibleAgentPills.length >= 2) {
-                visibleAgentPills[visibleAgentPills.length - 1] = activeHiddenPill;
-              } else {
-                visibleAgentPills.push(activeHiddenPill);
-              }
-            }
-            const hiddenCount = allAgentPills.length - visibleAgentPills.length;
-            pillItems.push(...visibleAgentPills, {
+            visible = fitPills(all, pillSizes, width - 0.5);
+          }
+          const hiddenCount = all.length - visible.length;
+          const expanded = hiddenCount > 0 && ctxPillsExpanded;
+          patchClasses(ctxPillGroup, { 'is-expanded': expanded });
+          const rows = expanded ? all : visible;
+          if (hiddenCount) {
+            rows.push({
               key: '__toggle_more__',
-              label: moreLabel(hiddenCount),
-              title: t('ctx.expandMoreTitle', { count: hiddenCount }),
+              label: expanded ? t('ctx.collapse') : moreLabel(hiddenCount),
+              title: expanded ? t('ctx.collapseTitle') : t('ctx.expandMoreTitle', { count: hiddenCount }),
               isActive: false,
               isMoreToggle: true,
-              isExpanded: false,
+              isExpanded: expanded,
               mode: 'toggle-expand',
             });
-          } else {
-            pillItems.push(...allAgentPills);
-            if (needsCollapse) {
-              pillItems.push({
-                key: '__toggle_more__',
-                label: t('ctx.collapse'),
-                title: t('ctx.collapseTitle'),
-                isActive: false,
-                isMoreToggle: true,
-                isExpanded: true,
-                mode: 'toggle-expand',
-              });
-            }
           }
 
-          patchKeyedList(ctxPillGroup, pillItems, {
+          patchKeyedList(ctxPillGroup, rows, {
             keyFn: (item) => item.key,
             sigFn: (item) =>
               `${item.key}:${item.label}:${item.isActive}:${item.isMoreToggle}:${Boolean(item.isExpanded)}:${item.mode}:${item.title}`,
-            createRow: () => {
-              const labelSpan = h('span', { className: 'ctx-pill-label' });
-              const chevronEl = createSvgIcon('chevron-down', {
-                size: 11,
-                className: 'ctx-toggle-chevron',
-              });
-              patchAttr(chevronEl, 'hidden', true);
-              const btn = h('button', { type: 'button', className: 'ctx-agent-pill' }, [
-                labelSpan,
-                chevronEl,
-              ]);
-              return { el: btn, refs: { btn, labelSpan, chevronEl } };
-            },
+            createRow: createPill,
             updateRow: (refs, item) => {
               patchText(refs.labelSpan, item.label);
               patchAttr(refs.chevronEl, 'hidden', !item.isMoreToggle);
@@ -717,16 +701,10 @@ export const ContextWindowWidget = defineComponent({
     if (interactiveInspector && typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => {
         if (!isVisibleFn()) return;
-        const nextW =
-          ctxInspectorBar.clientWidth || (ctxPanel.clientWidth ? ctxPanel.clientWidth - 24 : 0);
-        if (nextW > 160 && Math.abs(nextW - cachedBarWidth) >= 6) {
-          cachedBarWidth = nextW;
-          if (latestData?.activeConversation?.hasSubagents) {
-            update({ data: latestData });
-          }
-        }
+        const width = ctxInspectorBar.clientWidth;
+        if (width && width !== cachedBarWidth && latestData) update({ data: latestData });
       });
-      ro.observe(ctxPanel);
+      ro.observe(ctxInspectorBar);
     }
 
     onCleanup(() => {

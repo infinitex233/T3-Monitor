@@ -5,7 +5,7 @@
  */
 
 import { defineComponent } from '../core/component.js';
-import {applyBuild, manifest} from '../upgrade.js';
+import {updateMonitor, manifest} from '../upgrade.js';
 import {
   normalizeClientFontScale,
   normalizeClientModernUi,
@@ -126,9 +126,9 @@ export const SettingsView = defineComponent({
       }
     }
 
-    function showUpdateFeedback(key,ms) {
-      showMaintFeedback(t('settings.gen.'+key),ms);
-      updateStatus=key;
+    function showUpdateFeedback(key,ms,ver) {
+      showMaintFeedback(t('settings.gen.'+key,{ver}),ms);
+      updateStatus={key,ver};
     }
 
     async function persistQuickPatch(patchObj) {
@@ -256,7 +256,8 @@ export const SettingsView = defineComponent({
       patchAttr(resetAllBtn,'disabled',!!pendingUpdate || isResetting);
     }
     function cancelUpdate() {
-      pendingUpdate?.abort();
+      if (!pendingUpdate) return;
+      pendingUpdate.abort();
       pendingUpdate=undefined;
       installing=false;
       showMaintFeedback('');
@@ -268,37 +269,21 @@ export const SettingsView = defineComponent({
       const controller=pendingUpdate=new AbortController();
       renderUpdate();
       showUpdateFeedback('checkingMsg',0);
-      async function request(action) {
-        const response=await fetch('http://127.0.0.1:'+(manifest.monitorPort || 43187)+'/t3-monitor/update',{
-          method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
-          headers:{'X-Monitor-Action':action},
-          signal:AbortSignal.any([controller.signal,AbortSignal.timeout(150000)]),
-        });
-        if (!response.ok) throw new Error();
-        const result=await response.json();
-        controller.signal.throwIfAborted();
-        return result;
-      }
       try {
-        let result=await request('check');
-        if (result.status==='available') {
-          if (!/^[a-f0-9]{64}$/.test(result.id) || !/^\d+\.\d+\.\d+$/.test(result.version))
-            return showUpdateFeedback('updateUnavailable',5000);
+        const result=await updateMonitor(controller.signal,(key,ver)=>{
           installing=true;
           renderUpdate();
-          showUpdateFeedback('downloadingMsg',0);
-          result=await request('install-'+result.id);
-        }
-        if (result.status==='updateReady' ||
-            (result.status==='upToDateMsg' && result.version && result.version!==manifest.version)) {
-          try { await applyBuild(result.version,controller.signal); }
-          catch { if (!controller.signal.aborted) showUpdateFeedback('updateReady',0); }
-          return;
-        }
-        const allowed=['updateDirty','updateBranch','updateBusy','updateBuild','updatePackage','updateRollback','upToDateMsg'];
-        showUpdateFeedback(allowed.includes(result.status)?result.status:'updateRetry',5000);
+          showUpdateFeedback(key,0,ver);
+        });
+        if (!result || controller.signal.aborted) return;
+        if (result.status==='upToDateMsg') return showUpdateFeedback('upToDateVersionMsg',5000,result.version);
+        const allowed=['updateDirty','updateBranch','updateBusy','updateBuild','updatePackage','updateRollback',
+          'updateReady','updateRetry','updateChanged','updateDownload','updateProtocol','updateUnconfirmed',
+          'updateTimeout','updateDenied','updateUnavailable'];
+        showUpdateFeedback(allowed.includes(result.status)?result.status:'updateProtocol',
+          result.status==='updateReady'?0:5000);
       } catch {
-        if (!controller.signal.aborted) showUpdateFeedback('updateUnavailable',5000);
+        if (!controller.signal.aborted) showUpdateFeedback('updateFailedMsg',5000);
       } finally {
         if (pendingUpdate===controller) {
           installing=false;
@@ -432,7 +417,7 @@ export const SettingsView = defineComponent({
       patchText(modelFormatLabelEl, t('settings.oth.modelFormat'));
       patchText(maintTitleEl, t('settings.simple.maintTitle'));
       if (updateStatus) {
-        const text=t('settings.gen.'+updateStatus);
+        const text=t('settings.gen.'+updateStatus.key,{ver:updateStatus.ver});
         patchText(maintStatusText,text);
         patchAttr(maintStatusText,'title',text);
       }
@@ -489,6 +474,9 @@ export const SettingsView = defineComponent({
     );
 
     const unsubRoute=telemetryStore.subscribe(st=>st.hostRouteConversationId,cancelUpdate,{immediate:false});
+    const unsubInstalled=uiStore.subscribe(st=>st.installedVersion,ver=>{
+      if (ver) showUpdateFeedback('updatedVersion',5000,ver);
+    },{immediate:false});
     const unsubUi = uiStore.subscribe(
       (st) => getVisibleMonitorView(st),
       syncActiveTab
@@ -505,6 +493,7 @@ export const SettingsView = defineComponent({
     onCleanup(() => {
       pendingUpdate?.abort();
       unsubRoute();
+      unsubInstalled();
       if (displayTimer) clearTimeout(displayTimer);
       if (maintTimer) clearTimeout(maintTimer);
       if (resetConfirmTimer) clearTimeout(resetConfirmTimer);

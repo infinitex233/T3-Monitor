@@ -38,6 +38,12 @@ export const SVG_ICON_DEFS = Object.freeze({
     { tag: 'path', attrs: { d: 'M5 6.2L8 3.2l3 3' } },
     { tag: 'path', attrs: { d: 'M5 9.8L8 12.8l3-3' } },
   ],
+  branch: [
+    { tag: 'circle', attrs: { cx: '4', cy: '3', r: '1.7' } },
+    { tag: 'circle', attrs: { cx: '4', cy: '13', r: '1.7' } },
+    { tag: 'circle', attrs: { cx: '12', cy: '8', r: '1.7' } },
+    { tag: 'path', attrs: { d: 'M4 5v6M4 5c0 3 2 3 6 3' } },
+  ],
   agents: [
     { tag: 'rect', attrs: { x: '1.5', y: '2', width: '5', height: '4', rx: '1' } },
     { tag: 'rect', attrs: { x: '9.5', y: '2', width: '5', height: '4', rx: '1' } },
