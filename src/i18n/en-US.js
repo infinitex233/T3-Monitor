@@ -8,8 +8,6 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'ovSummary.incomplete': 'Session summary unavailable because history is incomplete',
   'ovSummary.noTiming': 'No valid timing samples yet',
   'ovSummary.noCache': 'Missing input or cache counts',
-  'ovSummary.partialCache': 'Cache (partial)',
-  'ovSummary.partialCost': 'Cost subtotal',
   'ovSummary.missingCache': 'Weighted by input tokens. Records excluded for missing input or cache counts: {count}',
   'ovSummary.missingPrices': 'Unpriced records: {count}',
   'ovSummary.subtotal': 'Known subtotal {amount}',

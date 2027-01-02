@@ -203,7 +203,20 @@ def intercept(route):
         assert route.request.headers['x-monitor-token']=='f'*64
         if upgrade_probe:
             return route.fulfill(headers=headers,json={'status':'upToDateMsg','version':'2.3.3'})
+        if narrow_update_probe:
+            if route.request.headers['x-monitor-action']=='check':
+                expect(check).to_have_text('Checking…')
+                check_toolbar()
+                return route.fulfill(headers=headers,json={'status':'available','version':'2.3.4','id':'a'*64})
+            expect(check).to_have_text('Updating…')
+            check_toolbar()
+            return route.fulfill(headers=headers,json={'status':'updateDirty'})
         updates.append(route.request.headers['x-monitor-action'])
+        if updates[-1]=='install-'+'a'*64:
+            expect(check).to_be_disabled()
+            expect(reset).to_be_disabled()
+            expect(check).to_have_class(re.compile('is-updating'))
+            expect(check).to_have_css('opacity','1')
         return route.fulfill(headers=headers,json=[{'status':'upToDateMsg','version':initial_version},
             {'status':'available','version':'2.3.4','id':'a'*64},{'status':'updateDirty'},
             {'status':'available','version':'2.3.5','id':'b'*64},{'status':'updateReady','version':'2.3.5'},
@@ -248,6 +261,7 @@ with sync_playwright() as p:
     errors=[]
     page.on('pageerror',lambda e: (errors.append(e),print(e.stack)))
     page.on('console',lambda e: print(e.text) if e.type=='error' else None)
+    narrow_update_probe=False
     page.route("**/*",intercept)
     page.add_init_script("""localStorage.setItem('t3-monitor.preferences.v1',
         JSON.stringify({overviewMetrics:['context_usage','session_tokens'],
@@ -410,14 +424,14 @@ with sync_playwright() as p:
         expect(summary.locator('.cell-value').first).to_have_attribute('title',re.compile(hint))
         expect(summary.locator('.cell-value').last).to_have_attribute('title',re.compile('已计价小计'))
     page.evaluate("showSummary(0,0,undefined,'partial')")
-    expect(summary_labels).to_have_text(['速度','首字','缓存（部分）','费用小计'])
+    expect(summary_labels).to_have_text(['速度','首字','缓存','费用'])
     expect(values).to_have_text(['120','3.0','75%','$0.078'])
     expect(summary.locator('.cell-value').nth(2)).to_have_attribute('title',re.compile('已排除 1 条'))
     expect(summary.locator('.cell-value').last).to_have_attribute('title',re.compile('1 条记录无法计价'))
     check_summary_layout(4)
     shot('summary-partial')
     page.evaluate("changeSettings({language:'en-US'})")
-    expect(summary_labels).to_have_text(['Speed','TTFT','Cache (partial)','Cost subtotal'])
+    expect(summary_labels).to_have_text(['Speed','TTFT','Cache','Cost'])
     expect(summary.locator('.cell-value').last).to_have_attribute('title',re.compile('Unpriced records: 1'))
     check_summary_layout(4)
     page.set_viewport_size({"width":390,"height":740})
@@ -489,7 +503,7 @@ with sync_playwright() as p:
     # The default panel shares one scrollport. Inspect actual glyph bounds at its lower edge.
     for width in (1160,390):
         page.set_viewport_size({"width":width,"height":860})
-        for count,extra in [(-1,0),(0,0),(1,0),(2,0),(1,1),(5,0),(8,2)]:
+        for count,extra in [(-1,0),(0,0),(1,0),(2,0),(1,1),(5,0),(8,2),(13,0)]:
             page.evaluate("""async ([count,extra])=>{
               const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
               const now=Date.now(), id='layout';
@@ -509,8 +523,9 @@ with sync_playwright() as p:
                     tokenUsage:{usedTokens:(20+i)*1000,maxTokens:100000},
                     turnTokenUsage:{usageStatus:'complete',inputTokens:1000,cachedInputTokens:900,outputTokens:200}}]}};
               });
-              const providerTurns=Array.from({length:24},(_,i)=>({id:'layout'+i,status:'completed',
-                model:modelSelection.model,startedAt:now-(24-i)*5000,
+              const size=count===13?160:24;
+              const providerTurns=Array.from({length:size},(_,i)=>({id:'layout'+i,status:'completed',
+                model:modelSelection.model,startedAt:now-(size-i)*5000,
                 turnTokenUsage:{usageStatus:'complete',inputTokens:1000,cachedInputTokens:900,outputTokens:200}}));
               acceptThread({thread,directory,environmentId:'test',children,projection:{thread,providerTurns},
                 context:{usedTokens:78200,maxTokens:258400}});
@@ -532,7 +547,7 @@ with sync_playwright() as p:
                     if count==5:
                         expect(group.locator('.is-more-toggle')).to_have_count(0)
                     else:
-                        expect(group.locator('.is-more-toggle')).to_have_text('+3')
+                        expect(group.locator('.is-more-toggle')).to_have_text('+'+str(count-5))
             if extra:
                 expect(panel.locator('.live-activity-list.panel:visible')).to_have_count(1)
                 others=activity.filter(has_not_text='检查长会话')
@@ -547,6 +562,7 @@ with sync_playwright() as p:
               for(const row of rows){
                 const bounds=row.getBoundingClientRect();
                 if(bounds.top>=bottom || bounds.bottom<=bottom)continue;
+                if(getComputedStyle(row).clipPath==='inset(50%)')continue;
                 const text=document.createTreeWalker(row,NodeFilter.SHOW_TEXT);
                 while(text.nextNode()){
                   range.selectNodeContents(text.currentNode);
@@ -557,6 +573,70 @@ with sync_playwright() as p:
               return true;
             }"""), (width,count,extra)
             assert abs(panel.bounding_box()['height']-620)<1
+            if count==5:
+                page.evaluate("changeSettings({fontScale:'xl'})")
+                edges()
+                short=panel.locator('.overview-merged-stack:visible')
+                assert not short.locator('.steps-data-table:visible').evaluate("el=>el.classList.contains('is-virtualized')")
+                assert short.evaluate("""el=>{
+                  const edge=el.getBoundingClientRect().bottom;
+                  return [...el.querySelectorAll('.steps-data-table tbody tr')].every(row=>{
+                    const r=row.getBoundingClientRect();
+                    return (r.top<edge && r.bottom>edge)===(getComputedStyle(row).clipPath==='inset(50%)');
+                  });
+                }""")
+                short.evaluate('el=>el.scrollTop=el.scrollHeight')
+                edges()
+                expect(short.locator('tr.is-partial-first-page')).to_have_count(0)
+                short.evaluate('el=>el.scrollTop=0')
+                page.evaluate("changeSettings({fontScale:'md'})")
+                edges()
+        # Keep one running session and a virtualized history while resizing. The
+        # bottom can fall almost anywhere in the next row at fractional zoom.
+        assert panel.locator('.steps-data-table:visible').evaluate("el=>el.classList.contains('is-virtualized')")
+        view=panel.locator('.overview-merged-stack:visible')
+        for zoom in (1.25,1.3,1):
+            page.evaluate('z=>document.documentElement.style.zoom=z',zoom)
+            for height in (928,694,677,860):
+                page.set_viewport_size({'width':width,'height':height})
+                edges()
+                state=view.evaluate("""el=>{
+                  const bottom=el.getBoundingClientRect().bottom;
+                  const rows=el.querySelectorAll('.steps-data-table tbody tr:not(.step-vsizer,.step-vspacer)');
+                  let full=0,partial=0;
+                  for(const row of rows){
+                    const {top,bottom:end}=row.getBoundingClientRect();
+                    const crosses=top<bottom && end>bottom;
+                    if(crosses!==(getComputedStyle(row).clipPath==='inset(50%)'))return null;
+                    if(end<=bottom)full++;
+                    if(crosses)partial++;
+                  }
+                  return [full,partial,el.scrollHeight,el.clientHeight];
+                }""")
+                assert state is not None,(width,zoom,height)
+                if not state[1]: continue
+                view.evaluate('el=>el.scrollTop=45')
+                edges()
+                assert view.evaluate("""el=>el.scrollTop>0 &&
+                    [...el.querySelectorAll('tbody tr')].every(row=>getComputedStyle(row).clipPath==='none')""")
+                view.evaluate('el=>el.scrollTop=0')
+                edges()
+                assert view.evaluate("el=>[el.scrollHeight,el.clientHeight]")==state[2:]
+                expect(view.locator('tr.is-partial-first-page')).to_have_count(1)
+            visible_rows=view.locator('.steps-data-table tbody tr:not(.step-vsizer,.step-vspacer)')
+            first_text=visible_rows.first.inner_text()
+            view.evaluate('el=>el.scrollTop=el.scrollHeight')
+            edges()
+            last=visible_rows.last
+            assert last.inner_text()!=first_text
+            assert last.evaluate("""row=>{
+              const bounds=row.getBoundingClientRect(),view=row.closest('.overview-merged-stack').getBoundingClientRect();
+              return bounds.top>=view.top && bounds.bottom<=view.bottom+1 && getComputedStyle(row).clipPath==='none';
+            }"""), (width,zoom)
+            view.evaluate('el=>el.scrollTop=0')
+            edges()
+            expect(visible_rows.first).to_have_text(first_text,use_inner_text=True)
+        page.evaluate("document.documentElement.style.removeProperty('zoom')")
         page.evaluate("""async ()=>{
           const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
           window.showActivity=(model,count,approval=false,effort='high')=>{
@@ -1036,12 +1116,44 @@ with sync_playwright() as p:
     logo.evaluate('img=>img.decode()')
     assert logo.evaluate("img=>img.currentSrc.endsWith('/src/icons/t3-monitor-icon.png') && img.naturalWidth>0")
     check=row.locator('.settings-update')
+    actions=row.locator('.settings-compact-actions')
+    reset=actions.locator('button').last
+    expect(check.locator('svg[data-icon-name="download"]')).to_be_visible()
+    expect(reset.locator('svg[data-icon-name="rotate-ccw"]')).to_be_visible()
+    def check_toolbar():
+        assert actions.evaluate("""el=>{
+          const [update,reset]=el.children;
+          const left=update.getBoundingClientRect(),right=reset.getBoundingClientRect();
+          return Math.abs(left.top-right.top)<1 && left.right<right.left &&
+            el.scrollWidth<=el.clientWidth+1 && getComputedStyle(el,'::before').flexBasis==='1px' &&
+            getComputedStyle(el).backgroundColor!=='rgba(0, 0, 0, 0)';
+        }""")
+        assert row.evaluate('el=>el.scrollWidth<=el.clientWidth+1'),row.evaluate('el=>[el.innerText,el.scrollWidth,el.clientWidth]')
+    check_toolbar()
+    check.focus()
+    check.press('Tab')
+    expect(reset).to_be_focused()
+    expect(reset).to_have_css('outline-style','solid')
+    reset.press('Shift+Tab')
+    expect(check).to_be_focused()
+    expect(check).to_have_css('outline-style','solid')
+    check.hover()
+    expect(check).not_to_have_css('box-shadow','none')
+    expect(reset).to_have_css('box-shadow','none')
+    reset.click()
+    expect(reset).to_have_text('确认重置')
+    expect(reset).to_have_class(re.compile('btn-danger-confirm'))
     assert not updates
     assert row.evaluate('el=>Math.abs(el.firstElementChild.offsetTop-el.lastElementChild.offsetTop)<12')
     check.click()
     expect(panel.get_by_text('当前已是最新版本 (v'+initial_version+')',exact=True)).to_be_visible()
+    expect(reset).to_have_text('恢复默认')
+    expect(reset).not_to_have_class(re.compile('btn-danger-confirm'))
     check.click()
     expect(panel.get_by_text('有本地改动，未更新',exact=True)).to_be_visible()
+    expect(check).to_be_enabled()
+    expect(reset).to_be_enabled()
+    expect(check).not_to_have_class(re.compile('is-updating'))
     assert updates==['check','check','install-'+'a'*64]
     page.get_by_text('简洁 (如 6.3-astra high)',exact=True).first.click()
     page.get_by_text('原始 ID (如 gpt-6.3-astra high)',exact=True).last.click()
@@ -1067,6 +1179,22 @@ with sync_playwright() as p:
     assert row.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
     assert row.evaluate('el=>Math.abs(el.firstElementChild.offsetTop-el.lastElementChild.offsetTop)<12')
     shot('settings-en-narrow')
+    check_toolbar()
+    page.evaluate("changeSettings({fontScale:'xl'})")
+    edges()
+    check_toolbar()
+    page.set_viewport_size({'width':330,'height':740})
+    edges()
+    reset.click()
+    expect(reset).to_have_text('Confirm Reset')
+    check_toolbar()
+    narrow_update_probe=True
+    check.click()
+    expect(check).to_have_text('Update')
+    expect(reset).to_be_enabled()
+    narrow_update_probe=False
+    check_toolbar()
+    page.evaluate("changeSettings({fontScale:'md'})")
     page.set_viewport_size({'width':1160,'height':860})
     assert 'Raw ID (e.g. gpt-6.3-astra high)' in panel.inner_text()
     assert all(label not in panel.inner_text() for label in ['Overview metrics','Footer metrics','Detail columns'])

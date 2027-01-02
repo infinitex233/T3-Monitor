@@ -9,8 +9,6 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'ovSummary.incomplete': '会话历史不完整，暂时无法汇总',
   'ovSummary.noTiming': '暂无有效计时样本',
   'ovSummary.noCache': '缺少可核验的输入量或缓存数据',
-  'ovSummary.partialCache': '缓存（部分）',
-  'ovSummary.partialCost': '费用小计',
   'ovSummary.missingCache': '按已知输入量加权，已排除 {count} 条缺少输入量或缓存数据的记录',
   'ovSummary.missingPrices': '{count} 条记录无法计价',
   'ovSummary.subtotal': '已计价小计 {amount}',

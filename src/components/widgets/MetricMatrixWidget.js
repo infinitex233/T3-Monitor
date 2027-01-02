@@ -113,7 +113,7 @@ export const MetricMatrixWidget = defineComponent({
           settings,
           hasSubagents,
         });
-        if (!isHoverMetrics) return { ...cell, label: cell.summaryLabel ?? t('ovSummary.' + key) };
+        if (!isHoverMetrics) return { ...cell, label: t('ovSummary.' + key) };
         if (isHoverMetrics && cell.key === 'cache_hit') {
           return {
             ...cell,

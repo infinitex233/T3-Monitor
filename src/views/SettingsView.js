@@ -246,12 +246,13 @@ export const SettingsView = defineComponent({
     const versionTagEl = h('span', { className: 'text-mono text-secondary', text: 'v'+manifest.version });
     const updateText = h('span', {text:t('settings.gen.checkUpdateBtn')});
     const updateBtn = h('button',{type:'button',className:'btn-secondary settings-update',onClick:updatePlugin},[
-      createSvgIcon('arrow-down',{size:12}),updateText,
+      createSvgIcon('download'),updateText,
     ]);
     let installing=false, pendingUpdate;
     function renderUpdate() {
       const label=pendingUpdate ? (installing?'capsule.updating':'settings.gen.checkingBtn') : 'settings.gen.checkUpdateBtn';
       patchText(updateText,t(label));
+      patchClasses(updateBtn, { 'is-updating': installing });
       patchAttr(updateBtn,'disabled',!!pendingUpdate || isResetting);
       patchAttr(resetAllBtn,'disabled',!!pendingUpdate || isResetting);
     }
@@ -344,7 +345,7 @@ export const SettingsView = defineComponent({
           }
         },
       },
-      [resetBtnText]
+      [createSvgIcon('rotate-ccw'), resetBtnText]
     );
 
     const maintPanel = h('section', { className: 'panel' }, [

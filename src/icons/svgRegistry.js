@@ -14,6 +14,9 @@ export const SVG_ICON_DEFS = Object.freeze({
     { tag: 'path', attrs: { d: 'M13.5 8a5.5 5.5 0 1 1-1.4-3.7' } },
     { tag: 'path', attrs: { d: 'M13.5 2.2v2.6h-2.6' } },
   ],
+  'rotate-ccw': [
+    { tag: 'path', attrs: { d: 'M2.5 3v3.4H6M2.5 6.4a5.5 5.5 0 1 1 .5 4.4' } },
+  ],
   check: [
     { tag: 'path', attrs: { d: 'M3 8.5l3.2 3.2L13 4.8' } },
   ],

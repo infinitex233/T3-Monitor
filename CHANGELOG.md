@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.1.4
+
+### 更新内容
+
+1. **明细首屏显示完整行**　液态玻璃主题下，打开实时监控时，底部放不下的明细行会在滚动后显示，面板高度保持不变。
+2. **固定会话总览标题**　「缓存」和「费用」不再随数据完整度改名。悬停数值可查看缺失记录和已计价小计。
+3. **合并维护按钮**　液态玻璃主题下，「一键更新」和「恢复默认」共用一个工具条，悬停时单独高亮。恢复默认仍需二次确认。
+
+### What's Changed
+
+1. **Full rows on opening Live.** In Liquid Glass, a detail row that only partially fits at the bottom appears when you scroll. The panel keeps its height.
+2. **Stable session summary labels.** Cache and Cost keep their names even when records are incomplete. Hover over the values to see missing counts and the known subtotal.
+3. **Grouped maintenance controls.** In Liquid Glass, Update and Reset Defaults share a toolbar with individual hover highlights. Resetting still requires confirmation.
+
+[Full Changelog](https://github.com/infinitex233/T3-Monitor/compare/v0.1.3...v0.1.4)
+
 ## v0.1.3
 
 ### 更新内容

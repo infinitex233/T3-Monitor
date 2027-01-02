@@ -470,7 +470,7 @@ test('one failed child in ten keeps weighted cache coverage and priced records a
   assert.equal(active.sessionUnpricedCalls,1);
   assert.equal(active.missingCacheCalls,1);
   assert.equal(resolveOverviewMetricCell('avg_cache',{active}).valueText,'45%');
-  assert.equal(resolveOverviewMetricCell('session_cost',{active}).summaryLabel,'Cost subtotal');
+  assert.match(resolveOverviewMetricCell('session_cost',{active}).title,/Unpriced records: 1/);
   for(const key of ['avg_cache','session_cost'])
     assert.equal(resolveOverviewMetricCell(key,{active:subagents[4]}).valueText,'—');
   const slot=buildCapsuleSlotContext({activeConversation},{aggregated:active});

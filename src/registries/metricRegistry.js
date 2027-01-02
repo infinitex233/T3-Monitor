@@ -362,7 +362,6 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
     const cacheTone = hasAvg ? getCacheToneClass(avgCache, promptTok) : '';
     return {
       key: 'avg_cache',
-      summaryLabel: active.partialCacheHitPct != null ? t('ovSummary.partialCache') : null,
       title: historyHint || (!hasAvg ? t('ovSummary.noCache') : active.missingCacheCalls
         ? t('ovSummary.missingCache', { count: active.missingCacheCalls }) : ''),
       label: t('ovMetric.avg_cache'),
@@ -410,7 +409,6 @@ export function resolveOverviewMetricCell(metricKey, cellCtx = {}) {
       ? t('ovSummary.missingPrices', { count: active.sessionUnpricedCalls }) : '';
     return {
       key: 'session_cost',
-      summaryLabel: active.partialCostUsd != null ? t('ovSummary.partialCost') : null,
       title: [historyHint, missing, subtotal].filter(Boolean).join(' · '),
       label: t('ovMetric.session_cost'),
       icon: 'dollar',
