@@ -269,6 +269,24 @@ test('compaction before a new turn has usage invalidates the legacy tail until r
   assert.equal(legacy().context.totalTokens,100916);
 });
 
+test('AGY routed response prices take precedence over a conflicting placeholder',()=>{
+  const read=responseModel=>{
+    const modelUsage={inputTokens:10000,cacheReadTokens:0,outputTokens:1000,model:'MODEL_PLACEHOLDER_M18'};
+    const rows=agyRequests([{metadata:{modelUsage,responseModel,createdAt:new Date(start).toISOString(),
+      completedAt:new Date(start+1000).toISOString()}}]);
+    assert.equal(rows[0].modelKey,modelUsage.model);
+    assert.equal(rows[0].responseModel,responseModel);
+    return view(rows,{id:'t',status:'completed'});
+  };
+  const plain=read('gemini-4-helium');
+  assert.equal(plain.sessionCostUsd,0.0225);
+  for (const route of ['ldc/gemini-4-helium','router/google/gemini-4-helium']) {
+    const routed=read(route);
+    assert.equal(routed.recentSteps[0].modelUpstream,route);
+    assert.equal(routed.sessionCostUsd,plain.sessionCostUsd);
+  }
+});
+
 test('AGY partial categories require direct step metadata and matching provider counters',()=>{
   const usage={inputTokens:100,cacheReadTokens:900,outputTokens:50,model:'test'};
   const steps=[{metadata:{modelUsage:usage,createdAt:new Date(start).toISOString(),
@@ -280,12 +298,51 @@ test('AGY partial categories require direct step metadata and matching provider 
   const ctx=(r,h=host)=>contextWindow(h,[r]);
   assert.equal(row.contextMatched,true);
   assert.equal(ctx(row).systemPromptTokens,800);
-  assert.equal(ctx(row).unclassifiedTokens,250);
+  assert.equal(ctx(row).unclassifiedTokens,200);
+  assert.equal(ctx(row).assistantTokens,50);
+  assert.equal(ctx(row).source,'localEstimate');
   assert.equal(ctx(row).limitTokens,5000);
   assert.equal(ctx(row,{usedTokens:1000}).unclassifiedTokens,200);
+  assert.equal(ctx(row,{usedTokens:1000}).assistantTokens,0);
+  // Overestimates up to 2x input scale down proportionally without folding output into input.
+  for (const [bd,expectedSys,expectedUnclassified] of [
+    [{systemPromptTokens:1100,totalTokens:1100},1000,undefined],
+    [{systemPromptTokens:2000,totalTokens:2000},1000,undefined],
+    [{systemPromptTokens:1050,totalTokens:1050},1000,undefined],
+    [{systemPromptTokens:900,totalTokens:1200},750,250],
+    [{systemPromptTokens:600,totalTokens:800},600,400],
+  ]) {
+    const out=ctx({...row,contextBreakdown:bd});
+    assert.equal(out.systemPromptTokens,expectedSys);
+    assert.equal(out.unclassifiedTokens,expectedUnclassified);
+    assert.equal(out.assistantTokens,50);
+    assert.equal(out.totalTokens,1050);
+    assert.equal(out.source,'localEstimate');
+  }
+  // Real-scale AGY overestimate preserves historical assistant, conserves total, and adds current output.
+  const scaled=contextWindow({usedTokens:283425,maxTokens:1048576},[{
+    ...row,inputTokens:2478,cacheReadTokens:280394,outputTokens:553,
+    contextBreakdown:{systemPromptTokens:17300,userRulesTokens:0,assistantTokens:80000,toolResultsTokens:200000,totalTokens:297300},
+  }]);
+  assert.equal(scaled.userRulesTokens,0);
+  assert.equal(scaled.totalTokens,283425);
+  assert.equal(scaled.limitTokens,1048576);
+  assert.equal(scaled.unclassifiedTokens,undefined);
+  assert.equal(scaled.source,'localEstimate');
+  assert.ok(scaled.assistantTokens>553);
+  assert.equal(scaled.systemPromptTokens+scaled.userRulesTokens+scaled.assistantTokens+scaled.toolResultsTokens,283425);
+  // Largest-remainder tie handling keeps zero buckets empty and sums exactly to input.
+  const rem=ctx({...row,contextBreakdown:{systemPromptTokens:400,userInputTokens:400,toolResultsTokens:400,mcpToolsTokens:0,totalTokens:1200}});
+  assert.equal(rem.mcpToolsTokens,0);
+  assert.equal(rem.unclassifiedTokens,undefined);
+  assert.deepEqual([rem.systemPromptTokens,rem.userInputTokens,rem.toolResultsTokens],[334,333,333]);
+  assert.equal(rem.assistantTokens,50);
+  // Zero reported input must never scale or divide by zero.
+  assert.equal(contextWindow({usedTokens:50,maxTokens:5000},[{...row,inputTokens:0,cacheReadTokens:0,outputTokens:50,
+    contextBreakdown:{systemPromptTokens:10,totalTokens:10}}]).unclassifiedTokens,50);
   for (const r of [read([]),read([1]),read([0],{...usage,outputTokens:30}),
       {...row,isCompactionStep:true},{...row,isComplete:false},
-      {...row,contextBreakdown:{systemPromptTokens:1100,totalTokens:1100}},
+      {...row,contextBreakdown:{systemPromptTokens:2001,totalTokens:2001}},
       {...row,contextBreakdown:{systemPromptTokens:900,totalTokens:800}}]) {
     assert.equal(ctx(r).unclassifiedTokens,1050);
     assert.equal(ctx(r).systemPromptTokens,undefined);
@@ -297,7 +354,8 @@ test('AGY partial categories require direct step metadata and matching provider 
     providerTurns:[{id:'t',providerThreadId:'p',status:'completed'}]};
   const selected=()=>conversation({threadId:'A',projection,requests:{t:[row]}});
   assert.equal(selected().contextUsedPct,21);
-  assert.equal(selected().context.unclassifiedTokens,250);
+  assert.equal(selected().context.unclassifiedTokens,200);
+  assert.equal(selected().context.assistantTokens,50);
   assert.equal(selected().totalTokens,1050);
   projection.providerTurns.unshift({id:'prev',providerThreadId:'p',status:'completed',
     tokenUsage:{usedTokens:35,maxTokens:1000}});

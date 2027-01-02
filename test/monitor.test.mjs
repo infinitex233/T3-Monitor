@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { aggregate, combineUsage, conversation, threadDirectory, usageRequest } from '../src/telemetry.js';
 import { estimate } from '../src/pricing.js';
 import { resolveModelDisplayInfo as display, mergeModelsByDisplayName } from '../src/core/formatters.js';
-import { modelParts } from '../shared/model-identity.mjs';
+import { modelParts, stripProviderPrefix } from '../shared/model-identity.mjs';
 import { acceptThread, acceptUsage, telemetryStore, selectConversation, selectConsumptionTimeRange } from '../src/store/telemetryStore.js';
 import { buildCapsuleSlotContext } from '../src/components/widgets/CapsuleBarWidget.js';
 import { buildConsumptionMarkdownReport, buildConsumptionXlsx, buildStepsXlsx } from '../src/core/reportExporter.js';
@@ -77,12 +77,24 @@ test('provider-specific names retain version, original spelling and known effort
     assert.equal(display(c).text,short);
     assert.equal(modelParts(model).name,name);
   }
-  for(const id of ['gpt-5.1-codex-max','gpt-6.3-astra-pro','custom/gpt-6.3-astra','qwen-max',
+  for(const id of ['gpt-5.1-codex-max','gpt-6.3-astra-pro','qwen-max','ldc/my-model',
+    'ldc/gemini-pro-orchestrator','/gpt-6.3-astra','GPT-5-router/My-Model-high',
     'claude-sonnet-4.6-20261201','gemini-4.5-flash-preview','gemini-5-helium'])
     assert.equal(modelParts(id).name,id);
   assert.equal(modelParts('anthropic/claude-opus-4-6').name,'claude-opus-4.6');
   assert.equal(modelParts('google/gemini-4-neon').name,'gemini-neon');
   assert.equal(modelParts('openai/gpt-6.3-astra').name,'gpt-6.3-astra');
+  for(const id of ['ldc/gpt-6.3-astra','custom/gpt-6.3-astra','openrouter/openai/gpt-6.3-astra','auto/ldc/gpt-6.3-astra'])
+    assert.equal(modelParts(id).name,'gpt-6.3-astra');
+  assert.equal(modelParts('ldc/gpt-6.3-astra-pro').name,'gpt-6.3-astra-pro');
+  assert.equal(stripProviderPrefix('ldc/gemini-4-helium-xhigh'),'gemini-4-helium-xhigh');
+  assert.equal(stripProviderPrefix('anthropic/claude-opus-4-6'),'claude-opus-4-6');
+  const customLive=conversation({...snapshot,projection:{...projection,providerTurns:[{...turn,model:'ldc/gpt-6.3-astra'}],
+    runs:[{id:'r',modelSelection:{model:'ldc/gpt-6.3-astra',options:[{id:'reasoningEffort',value:'high'}]}}]}});
+  assert.equal(display(customLive.recentSteps[0]).text,'6.3-astra high');
+  assert.equal(display(customLive.recentSteps[0],true).text,'ldc/gpt-6.3-astra high');
+  assert.equal(customLive.recentSteps[0].modelUpstream,'ldc/gpt-6.3-astra');
+  assert.equal(customLive.sessionCostUsd,conversation({...snapshot,projection:{...projection,providerTurns:[{...turn,model:'gpt-6.3-astra'}]}}).sessionCostUsd);
 });
 
 test('only composer mounting is supported, including legacy settings', () => {
@@ -129,7 +141,27 @@ test('unavailable, mixed and unpriced models remain unknown', () => {
     assert.equal(estimate('auto/gpt-6.3-astra',{...usage,...changes}).costUsd,null);
   }
   assert.equal(estimate('unknown',usage).costUsd,null);
-  assert.equal(estimate('custom/gpt-6.3-astra',usage).costUsd,null);
+  assert.equal(estimate('ldc/my-model',usage).costUsd,null);
+  assert.equal(estimate('ldc/gpt-6.3-astra-pro',usage).costUsd,null);
+  const base=estimate('gpt-6.3-astra',usage).costUsd;
+  assert.ok(base>0);
+  for(const id of ['ldc/gpt-6.3-astra','custom/gpt-6.3-astra','openai/gpt-6.3-astra','openrouter/openai/gpt-6.3-astra'])
+    assert.equal(estimate(id,usage).costUsd,base);
+  for(const [routed,plain] of [
+    ['auto/o3','o3'],
+    ['auto/gemini-pro-orchestrator','gemini-pro-orchestrator'],
+    ['codex/gpt-oss-120b-medium','gpt-oss-120b-medium'],
+  ]) {
+    const expected=estimate(plain,usage,now).costUsd;
+    assert.ok(expected>0,plain);
+    assert.equal(estimate(routed,usage,now).costUsd,expected,routed);
+  }
+  assert.equal(estimate('ldc/gemini-4-helium-xhigh',usage,now).costUsd,estimate('gemini-4-helium-xhigh',usage,now).costUsd);
+  const agyPrefixed=estimate('ldc/gemini-4-helium',usage,now,true,{modelKey:'ldc/gemini-4-helium'}).costUsd;
+  assert.ok(agyPrefixed>0);
+  assert.equal(agyPrefixed,estimate('gemini-4-helium',usage,now,true).costUsd);
+  assert.equal(estimate('ldc/gemini-4-helium',usage,now,true,{modelKey:'unknown',responseModel:'ldc/gemini-4-helium'}).costUsd,agyPrefixed);
+  assert.equal(estimate('ldc/my-model',usage,now,true,{modelKey:'ldc/my-model'}).costUsd,null);
 });
 
 const now = +new Date(2026,11,29,12,30);
@@ -200,15 +232,19 @@ test('Usage merges only matching identities after pricing and preserves source t
   const reported={...routed,provider:'other',model:'codex/gpt-6.3-astra',records:1,
     totals:{uncachedInputTokens:50000,cachedInputTokens:0,outputTokens:1},
     costUsd:0.25,costSource:'providerReported',unpricedRecords:0};
-  const buckets=[routed,reported,...['gemini-4-helium-xhigh','gemini-helium-high','gpt-6.2-astra']
+  const custom={...routed,provider:'ldc',model:'ldc/gpt-6.3-astra',records:2,unpricedRecords:2};
+  const customCost=aggregate({buckets:[custom]},today).consumption.account.costUsd;
+  assert.ok(customCost>0);
+  const buckets=[routed,reported,custom,...['gemini-4-helium-xhigh','gemini-helium-high','gpt-6.2-astra']
     .map(model=>({...reported,model}))];
   const {consumption:c,modelBreakdown:m}=aggregate({buckets},today);
   assert.deepEqual(m.map(r=>r.name),['gpt-6.3-astra','gemini-helium','gpt-6.2-astra']);
-  assert.equal(m[0].calls,4);
-  assert.equal(m[0].costUsd,0.778);
-  assert.equal(m[0].cacheHitPct,84);
-  assert.deepEqual(m[0].routes.map(r=>[r.id,r.calls,r.costUsd]),[[routed.model,3,0.528],[reported.model,1,0.25]]);
-  assert.equal(c.sourcesBreakdown.length,2);
+  assert.equal(m[0].calls,6);
+  assert.equal(m[0].unpricedCalls,0);
+  assert.ok(Math.abs(m[0].costUsd-(0.778+customCost))<1e-9);
+  assert.equal(m[0].cacheHitPct,Math.min(100,840000*100/950000));
+  assert.deepEqual(m[0].routes.map(r=>[r.id,r.calls,r.costUsd]),[[routed.model,3,0.528],[reported.model,1,0.25],[custom.model,2,customCost]]);
+  assert.equal(c.sourcesBreakdown.length,3);
   assert.equal(c.trendSeries.find(s=>s.calls).models.length,3);
   for(const modelDisplayMode of ['short','upstream']) {
     const displaySettings={modelDisplayMode};
@@ -218,7 +254,7 @@ test('Usage merges only matching identities after pricing and preserves source t
     for(const report of [md,xlsx]) {
       assert.match(report,/gpt-6\.3-astra/);
       assert.match(report,/gemini-helium/);
-      assert.doesNotMatch(report,/(?:auto|codex)\/gpt-|gemini-4-helium/);
+      assert.doesNotMatch(report,/(?:auto|codex|ldc)\/gpt-|gemini-4-helium/);
     }
   }
 });
@@ -257,7 +293,12 @@ test('only fully unpriced, supported usage is estimated and single requests reta
   assert.equal(sum.costUsd,1.778);
   assert.equal(sum.unpricedCalls,1);
   assert.equal(sum.savedCostUsd,3.442);
-  for (const invalid of [{model:'auto/unlisted'},{model:'custom/gpt-6.3-astra'},
+  for (const model of ['ldc/gpt-6.3-astra','openrouter/openai/gpt-6.3-astra']) {
+    const custom=account({...routed,model});
+    assert.equal(custom.unpricedCalls,0);
+    assert.equal(custom.costUsd,account(routed).costUsd);
+  }
+  for (const invalid of [{model:'auto/unlisted'},{model:'ldc/my-model'},{model:'ldc/gpt-6.3-astra-pro'},
     {totals:{...routed.totals,cacheCreationTokens:1}},{totals:{...routed.totals,cachedInputTokens:undefined}}]) {
     assert.equal(account({...routed,...invalid}).unpricedCalls,3);
   }

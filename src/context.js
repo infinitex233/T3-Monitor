@@ -1,3 +1,5 @@
+import { scaleBucketsExact } from '../shared/telemetry-display-rules.mjs';
+
 // Cache hits describe billing, not the contents of a prompt.
 const valid = n => Number.isSafeInteger(n) && n>=0;
 const inputOf = r => r.inputTokens+r.cacheReadTokens;
@@ -27,17 +29,37 @@ export function contextWindow(ctx, records=[], syncing=false) {
   const parts=request?.contextBreakdown;
   if (request?.source==='agy' && parts?.totalTokens && matchesCounters(ctx,request)) {
     const {totalTokens,...channels}=parts;
-    const sum=Object.values(channels).reduce((n,v)=>n+v,0);
+    const keys=Object.keys(channels);
+    const sum=keys.reduce((n,k)=>n+channels[k],0);
     const used=ctx?.usedTokens ?? totalTokens;
     const input=inputOf(request);
-    // A linked AGY prompt estimate can be smaller than the provider count.
-    // Leave the entire difference unknown, including any current reply.
-    const partial=request.contextMatched && request.isComplete && !request.isCompactionStep &&
-      valid(input) && valid(request.outputTokens) && totalTokens<=input &&
-      (used===input || used===input+request.outputTokens);
-    if (valid(used) && valid(totalTokens) && Object.values(channels).every(valid) &&
-        sum<=totalTokens && (used===totalTokens || partial))
-      return {...channels,totalTokens:used,limitTokens,unclassifiedTokens:used-sum};
+    if (valid(used) && valid(totalTokens) && totalTokens>0 &&
+        keys.every(k=>valid(channels[k])) && sum<=totalTokens) {
+      // Directly matched complete non-compaction requests allow up to 2x
+      // overestimate; scale down only and assign current output to assistant.
+      const matched=request.contextMatched && request.isComplete && !request.isCompactionStep &&
+        valid(request.inputTokens) && valid(request.cacheReadTokens) && valid(request.outputTokens) &&
+        input>0 && totalTokens<=input*2 &&
+        (used===input || used===input+request.outputTokens);
+      if (matched) {
+        const missing=totalTokens-sum;
+        const normalized=totalTokens<=input
+          ? {...channels,unclassifiedTokens:input-sum}
+          : scaleBucketsExact(
+              missing ? {...channels,unclassifiedTokens:missing} : channels,
+              missing ? [...keys,'unclassifiedTokens'] : keys,
+              input
+            );
+        const currentOutput=used-input;
+        const result={...normalized,totalTokens:used,limitTokens,source:'localEstimate'};
+        if (currentOutput>0 || normalized.assistantTokens!=null)
+          result.assistantTokens=(normalized.assistantTokens ?? 0)+currentOutput;
+        return result;
+      }
+      if (used===totalTokens) {
+        return {...channels,totalTokens:used,limitTokens,unclassifiedTokens:used-sum};
+      }
+    }
   }
   const native=request?.source==='codex' ? request : null;
   const used=ctx?.usedTokens ?? (native ? inputOf(native)+native.outputTokens : null);

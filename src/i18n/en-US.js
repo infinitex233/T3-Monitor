@@ -14,7 +14,7 @@ export const I18N_MESSAGES_EN_US = Object.freeze({
   'header.noHistory': 'No verifiable request history available locally',
   'header.legacyTurns': '{count} turns',
   'ttft.history': 'Historical timing',
-  'ctx.localEstimate': 'Local estimate reconciled to reported input. Missing context remains unclassified.',
+  'ctx.localEstimate': 'Input categories are estimated locally. Overestimates are scaled down proportionally. Missing input remains unclassified. Current output is included in Assistant when reported in context.',
   'ctx.ch.files': 'Files & attachments',
   'ctx.ch.filesTitle': 'Local estimate reconciled to reported input. Missing context remains unclassified.',
   'ctx.ch.memory': 'Project memory',

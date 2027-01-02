@@ -500,13 +500,120 @@ with sync_playwright() as p:
             expect(toggle).to_be_hidden()
             if not narrow:
                 assert abs(mid(line)-mid(row))<1
-    # The default panel shares one scrollport. Inspect actual glyph bounds at its lower edge.
+    # The running-count hover and pinned view share the overview's activity rows.
+    cap.click()
+    expect(panel).to_be_hidden()
+    page.evaluate("""async ()=>{
+      const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
+      const modelSelection={model:'auto/gpt-6.3-astra',options:[{id:'reasoningEffort',value:'high'}]};
+      const thread={id:'floating',title:'检查长会话的上下文与用量统计以及主会话和子代理的明细对齐',
+        modelSelection,status:'running'};
+      const other={cascadeId:'other',title:'后台会话',isRunning:true,isMainRunning:false,
+        modelSelection:{model:'gemini-helium-xhigh'},runningSubagentCount:1,subagentCount:2,
+        subagents:[false,true].map((isRunning,i)=>({cascadeId:'background'+i,index:i+1,isRunning,
+          modelSelection,role:i?'复查未提交的会话改动':'核对上下文比例',startedAtMs:Date.now()-143000}))};
+      const directory=new Map([['other',other],[thread.id,{cascadeId:thread.id}]]);
+      window.floatActivity=approval=>acceptThread({thread:{...thread,pendingApprovalCount:approval?1:0},
+        children:approval?[{cascadeId:'done',agentId:'done',index:1,isRunning:false}]:[],
+        directory,environmentId:'test',projection:{thread,providerTurns:[]},context:{usedTokens:6500,maxTokens:50000}});
+      floatActivity(false);
+    }""")
+    multi=page.locator('.wm-multi-panel')
+    multi_btn=page.locator('.wm-multi-btn')
+    multi_btn.hover()
+    expect(multi).to_be_visible()
+    expect(multi.locator('.wm-pin-badge')).to_be_hidden()
+    page.keyboard.press('Escape')
+    expect(multi).to_be_hidden()
+    assert page.evaluate('hostEscapes')==0
+    multi_btn.click()
+    expect(multi.locator('.wm-pin-badge')).to_be_visible()
+    current=multi.locator('.live-task-card:has(.wm-session-tag:visible)')
+    background=multi.locator('.live-task-card').filter(has_text='后台会话')
+    toggle=background.locator('.live-sub-toggle')
+    expect(toggle).to_have_text('1/2')
+    expect(toggle).to_have_accessible_name('子代理 1/2')
+    expect(toggle.locator('[data-icon-name=branch]')).to_be_visible()
+    expect(background.locator('.live-task-main-row.is-waiting-children .live-activity-phase')).to_be_visible()
+    expect(background.locator('.live-sub-row:visible')).to_have_count(2)
+    expect(current.locator('.live-activity-phase')).to_be_hidden()
+    expect(current.locator('.wm-task-metrics:visible')).to_have_text('13%')
+    for width in (1160,390):
+        page.set_viewport_size({'width':width,'height':860})
+        edges(multi)
+        check_activity_layout(current,children=False)
+        expect(background.locator('.live-task-title-wrap .live-sub-toggle')).to_be_visible()
+        assert '13%' in current.locator('.live-task-main-row').get_attribute('title')
+        multi.screenshot(path=str(dist.parent/'.work'/f'floating-{width}.png'))
+    page.set_viewport_size({'width':330,'height':860})
+    page.evaluate("changeSettings({language:'en-US',fontScale:'xl'})")
+    page.evaluate('floatActivity(true)')
+    expect(current.locator('.live-activity-phase:visible')).to_have_text('Awaiting approval')
+    expect(current.locator('.live-sub-toggle:visible')).to_have_text('1')
+    edges(multi)
+    multi.screenshot(path=str(dist.parent/'.work'/'floating-en.png'))
+    assert multi.evaluate("""el=>[el,...el.querySelectorAll('.wm-multi-header,.live-task-main-row,.live-task-meta,.is-awaiting .live-activity-phase')]
+        .every(node=>node.scrollWidth<=node.clientWidth+1)""")
+    page.evaluate("changeSettings({language:'zh-CN',fontScale:'md'})")
+    page.set_viewport_size({'width':1160,'height':860})
+    toggle.click()
+    expect(background.locator('.live-sub-row:visible')).to_have_count(0)
+    background.locator('.live-task-title').click()
+    expect(multi).to_be_hidden()
+    expect(panel).to_be_visible()
+    assert page.evaluate("async ()=>(await import('/monitor/src/store/telemetryStore.js')).telemetryStore.getState().selectedConversationId")=='other'
+    # Check rendered text, not cell boxes. A little padding can cross the fold.
+    view=panel.locator('.overview-merged-stack:visible')
+    def check_first_page(case):
+        result=view.evaluate("""el=>{
+          const edge=el.getBoundingClientRect().bottom;
+          const range=document.createRange();
+          // The toolbar can wrap on narrow screens. Check each line separately.
+          for(const header of el.querySelectorAll('.steps-panel-header,.steps-data-table thead')){
+            const text=document.createTreeWalker(header,NodeFilter.SHOW_TEXT);
+            while(text.nextNode()){
+              if(!text.currentNode.data.trim()) continue;
+              range.selectNodeContents(text.currentNode);
+              for(const r of range.getClientRects()){
+                if(r.width && r.top<edge && r.bottom>edge)
+                  return {header:text.currentNode.data,top:r.top,bottom:r.bottom,edge};
+              }
+            }
+          }
+          const rows=el.querySelectorAll('.steps-data-table tbody tr:not(.step-vsizer,.step-vspacer)');
+          let complete=0;
+          for(const row of rows){
+            const box=row.getBoundingClientRect();
+            if(box.top>=edge) break;
+            if(getComputedStyle(row).clipPath!=='none') return 'hidden row';
+            const text=document.createTreeWalker(row,NodeFilter.SHOW_TEXT);
+            let top=Infinity,bottom=-Infinity;
+            while(text.nextNode()){
+              if(!text.currentNode.data.trim()) continue;
+              range.selectNodeContents(text.currentNode);
+              for(const r of range.getClientRects()){
+                if(!r.width || !r.height) continue;
+                top=Math.min(top,r.top);
+                bottom=Math.max(bottom,r.bottom);
+              }
+            }
+            if(top<edge && bottom>edge) return {row:complete+1,top,bottom,edge};
+            if(bottom<=edge && top<bottom) complete++;
+          }
+          const inset=parseFloat(el.style.getPropertyValue('--overview-inset-adjust')||0);
+          if(el.scrollTop || Math.abs(inset)>2) return {inset,scrollTop:el.scrollTop};
+          return complete;
+        }""")
+        assert isinstance(result,int), (case,result)
+        return result
+
     for width in (1160,390):
         page.set_viewport_size({"width":width,"height":860})
-        for count,extra in [(-1,0),(0,0),(1,0),(2,0),(1,1),(5,0),(8,2),(13,0)]:
+        for count,extra in [(-1,0),(-1,1),(0,0),(1,0),(2,0),(1,1),(5,0),(8,2),(13,0)]:
             page.evaluate("""async ([count,extra])=>{
               const {acceptThread}=await import('/monitor/src/store/telemetryStore.js');
-              const now=Date.now(), id='layout';
+              // Keep the manual expansion preference local to the toggle test.
+              const now=Date.now(), id=count===1 && !extra?'layout-toggle':'layout';
               const modelSelection={model:'auto/gpt-6.3-astra',options:[{id:'reasoningEffort',value:'high'}]};
               const thread={id,title:'检查长会话的上下文与用量统计以及主会话和子代理的明细对齐',modelSelection,status:count<0?'idle':'running'};
               const directory=new Map([[id,{cascadeId:id,title:thread.title}]]);
@@ -514,11 +621,14 @@ with sync_playwright() as p:
                 const other='other'+i;
                 directory.set(other,{cascadeId:other,title:'hi',isRunning:true,modelSelection});
               }
-              const children=Array.from({length:Math.max(0,count)},(_,i)=>{
+              // An idle parent can have a completed child while another session runs.
+              const childCount=count<0 ? extra : count;
+              const runningChildren=count>0 && count<5;
+              const children=Array.from({length:childCount},(_,i)=>{
                 const id='layout-child'+i;
-                return {cascadeId:id,agentId:id,index:i+1,isRunning:count<5,agentKind:'subagent',
+                return {cascadeId:id,agentId:id,index:i+1,isRunning:runningChildren,agentKind:'subagent',
                   role:'核对窄屏下长标题的截断位置',thread:{id,modelSelection:i?modelSelection:{model:'gemini-helium-xhigh'}},
-                  projection:{thread:{id},providerTurns:count<5?[]:[{id:'sub'+i,status:'completed',
+                  projection:{thread:{id},providerTurns:runningChildren?[]:[{id:'sub'+i,status:'completed',
                     startedAt:now-(3+i)*5000,model:modelSelection.model,
                     tokenUsage:{usedTokens:(20+i)*1000,maxTokens:100000},
                     turnTokenUsage:{usageStatus:'complete',inputTokens:1000,cachedInputTokens:900,outputTokens:200}}]}};
@@ -553,76 +663,107 @@ with sync_playwright() as p:
                 others=activity.filter(has_not_text='检查长会话')
                 expect(others.locator('.live-task-title')).to_have_text(['hi']*extra)
                 expect(others.locator('.live-sub-toggle:visible')).to_have_count(0)
-            assert panel.evaluate("""panel=>{
-              const view=panel.querySelector('.overview-merged-stack');
-              const bottom=view.getBoundingClientRect().bottom;
-              const rows=view.querySelectorAll('.steps-data-table tbody tr:not(.step-vsizer,.step-vspacer)');
-              const range=document.createRange();
-              if(view.scrollTop || !rows.length || rows[0].getBoundingClientRect().top>=bottom) return false;
-              for(const row of rows){
-                const bounds=row.getBoundingClientRect();
-                if(bounds.top>=bottom || bounds.bottom<=bottom)continue;
-                if(getComputedStyle(row).clipPath==='inset(50%)')continue;
-                const text=document.createTreeWalker(row,NodeFilter.SHOW_TEXT);
-                while(text.nextNode()){
-                  range.selectNodeContents(text.currentNode);
-                  for(const rect of range.getClientRects())
-                    if(rect.top<bottom-0.5 && rect.bottom>bottom+0.5)return false;
-                }
-              }
-              return true;
-            }"""), (width,count,extra)
+            assert check_first_page((width,count,extra))>0, (width,count,extra)
             assert abs(panel.bounding_box()['height']-620)<1
+            if count<0:
+                expect(activity).to_have_count(extra)
+                if extra:
+                    expect(panel.locator('.ctx-agent-pill:visible')).to_have_count(3)
+                # With fewer cards and very large text, padding alone can run
+                # out halfway through a line. Sweep a full row at the fold.
+                page.set_viewport_size({'width':width,'height':1060})
+                modules=view.locator('.overview-modules-host')
+                for font in ('sm','lg','xl'):
+                    page.evaluate("fontScale=>changeSettings({language:'en-US',fontScale})",font)
+                    offsets=range(44) if font=='xl' and not extra and width==1160 else (0,11,23)
+                    for offset in offsets:
+                        modules.evaluate("(el,n)=>el.style.paddingTop=(2+n)+'px'",offset)
+                        edges()
+                        case=('idle',width,extra,font,offset)
+                        complete=check_first_page(case)
+                        # Large type plus background activity can push the table
+                        # below the fold on phones. All other cases must show data.
+                        if width==1160 or not extra or font=='sm':
+                            assert complete>0, case
+                    modules.evaluate("el=>el.style.removeProperty('padding-top')")
+                page.evaluate("changeSettings({language:'zh-CN',fontScale:'md'})")
+                page.set_viewport_size({'width':width,'height':860})
+                edges()
+            if count==1 and not extra and width==1160:
+                # One running parent and one collapsed child, as on first open.
+                current.locator('.live-sub-toggle').click()
+                expect(current.locator('.live-sub-row:visible')).to_have_count(0)
+                cap.click()
+                expect(panel).to_be_hidden()
+                page.set_viewport_size({'width':width,'height':1040})
+                page.evaluate('document.documentElement.style.zoom=1.25')
+                cap.click()
+                expect(panel).to_be_visible()
+                for zoom in (1.25,1.3,1.425):
+                    page.evaluate('z=>document.documentElement.style.zoom=z',zoom)
+                    edges()
+                    assert check_first_page(('collapsed',zoom))==5
+                    assert abs(panel.bounding_box()['height']/zoom-620)<1
+                page.evaluate("document.documentElement.style.removeProperty('zoom')")
+                page.set_viewport_size({'width':width,'height':860})
+                edges()
+                # Vary only the space above the table. Cover both directions of
+                # correction, including a change that leaves the content box intact.
+                modules=view.locator('.overview-modules-host')
+                adjustments=[]
+                for offset in range(0,36,4):
+                    modules.evaluate(" (el,n)=>el.style.paddingTop=(2+n)+'px' ",offset)
+                    edges()
+                    check_first_page(('extra padding',offset))
+                    adjustments.append(view.evaluate("el=>parseFloat(el.style.getPropertyValue('--overview-inset-adjust')||0)"))
+                assert min(adjustments)<0<max(adjustments), adjustments
+                modules.evaluate("el=>el.style.removeProperty('padding-top')")
+                edges()
+                current.locator('.live-sub-toggle').click()
+                expect(current.locator('.live-sub-row:visible')).to_have_count(1)
+                expect(current.locator('.is-sub-animating')).to_have_count(0)
+                edges()
+                check_first_page('expanded')
             if count==5:
                 page.evaluate("changeSettings({fontScale:'xl'})")
                 edges()
+                check_first_page((width,'xl'))
                 short=panel.locator('.overview-merged-stack:visible')
                 assert not short.locator('.steps-data-table:visible').evaluate("el=>el.classList.contains('is-virtualized')")
-                assert short.evaluate("""el=>{
-                  const edge=el.getBoundingClientRect().bottom;
-                  return [...el.querySelectorAll('.steps-data-table tbody tr')].every(row=>{
-                    const r=row.getBoundingClientRect();
-                    return (r.top<edge && r.bottom>edge)===(getComputedStyle(row).clipPath==='inset(50%)');
-                  });
-                }""")
+                expect(short.locator('tr.is-partial-first-page')).to_have_count(0)
+                assert short.evaluate("""el=>[...el.querySelectorAll('.steps-data-table tbody tr')]
+                  .every(row=>getComputedStyle(row).clipPath==='none')""")
                 short.evaluate('el=>el.scrollTop=el.scrollHeight')
                 edges()
                 expect(short.locator('tr.is-partial-first-page')).to_have_count(0)
                 short.evaluate('el=>el.scrollTop=0')
                 page.evaluate("changeSettings({fontScale:'md'})")
                 edges()
-        # Keep one running session and a virtualized history while resizing. The
-        # bottom can fall almost anywhere in the next row at fractional zoom.
+        # Keep one running session and a virtualized history while resizing.
+        # Rows clip naturally at the bottom edge with no hidden first-page blank.
         assert panel.locator('.steps-data-table:visible').evaluate("el=>el.classList.contains('is-virtualized')")
-        view=panel.locator('.overview-merged-stack:visible')
         for zoom in (1.25,1.3,1):
             page.evaluate('z=>document.documentElement.style.zoom=z',zoom)
             for height in (928,694,677,860):
                 page.set_viewport_size({'width':width,'height':height})
                 edges()
+                check_first_page((width,zoom,height))
                 state=view.evaluate("""el=>{
-                  const bottom=el.getBoundingClientRect().bottom;
                   const rows=el.querySelectorAll('.steps-data-table tbody tr:not(.step-vsizer,.step-vspacer)');
-                  let full=0,partial=0;
-                  for(const row of rows){
-                    const {top,bottom:end}=row.getBoundingClientRect();
-                    const crosses=top<bottom && end>bottom;
-                    if(crosses!==(getComputedStyle(row).clipPath==='inset(50%)'))return null;
-                    if(end<=bottom)full++;
-                    if(crosses)partial++;
-                  }
-                  return [full,partial,el.scrollHeight,el.clientHeight];
+                  if(!rows.length || [...rows].some(row=>getComputedStyle(row).clipPath!=='none')) return null;
+                  return [el.scrollHeight,el.clientHeight,el.style.getPropertyValue('--overview-inset-adjust')];
                 }""")
                 assert state is not None,(width,zoom,height)
-                if not state[1]: continue
                 view.evaluate('el=>el.scrollTop=45')
                 edges()
+                assert view.evaluate("el=>el.style.getPropertyValue('--overview-inset-adjust')")==state[2]
                 assert view.evaluate("""el=>el.scrollTop>0 &&
                     [...el.querySelectorAll('tbody tr')].every(row=>getComputedStyle(row).clipPath==='none')""")
                 view.evaluate('el=>el.scrollTop=0')
                 edges()
-                assert view.evaluate("el=>[el.scrollHeight,el.clientHeight]")==state[2:]
-                expect(view.locator('tr.is-partial-first-page')).to_have_count(1)
+                assert view.evaluate("el=>[el.scrollHeight,el.clientHeight]")==state[:2]
+                check_first_page(('back at top',width,zoom,height))
+                expect(view.locator('tr.is-partial-first-page')).to_have_count(0)
             visible_rows=view.locator('.steps-data-table tbody tr:not(.step-vsizer,.step-vspacer)')
             first_text=visible_rows.first.inner_text()
             view.evaluate('el=>el.scrollTop=el.scrollHeight')
@@ -979,12 +1120,15 @@ with sync_playwright() as p:
         assert panel.locator('.ctx-segment-meter:visible .progress-seg.is-active').count()==expected
         if host>local:
             shot('context-sync')
-    for source,percent,label in [('codex','35%','模型回复'),('agy','21%','未分类')]:
+    for source,percent,labels in [
+        ('codex','35%',('工具结果','用户消息','模型回复')),
+        ('agy','21%',('工具结果','用户消息','未分类','模型回复')),
+    ]:
         page.evaluate('showHistory',source)
         expect(panel.locator('.ctx-summary-pct:visible')).to_have_text(percent)
-        expect(legend.locator('.legend-item:visible')).to_have_count(3)
-        assert all(key in legend.inner_text() for key in ('工具结果','用户消息',label))
-        assert panel.locator('.ctx-segment-meter:visible .progress-seg.is-active').count()==3
+        expect(legend.locator('.legend-item:visible')).to_have_count(len(labels))
+        assert all(key in legend.inner_text() for key in labels)
+        assert panel.locator('.ctx-segment-meter:visible .progress-seg.is-active').count()==len(labels)
     panel.locator('.ctx-legend-toggle').click()
     page.evaluate("switchThread('A')")
     page.get_by_text('曲线',exact=True).first.click()

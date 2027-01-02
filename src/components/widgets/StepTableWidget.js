@@ -1730,8 +1730,6 @@ export const StepTableWidget = defineComponent({
         enteringRowKeys: null,
         anchorScrollTop,
       });
-      // The mounted slice can stay unchanged as the cards above it resize.
-      if (scrollViewport) syncFirstPage();
       if (scaleChanged) {
         pendingFontScaleAnchor =
           preScaleAnchor && anchorScrollTop !== null
@@ -1741,31 +1739,8 @@ export const StepTableWidget = defineComponent({
       scheduleCalibrateRowHeights();
     }
 
-    // The embedded table shares the overview's scrollport. Measure the rendered
-    // rows in viewport coordinates so fractional zoom and taller rows are included.
-    let partialRow = null;
-    function syncFirstPage() {
-      let next = null;
-      if (scrollViewport.scrollTop <= 0 && scrollViewport.closest?.('[data-ui-theme="liquid-glass"]')) {
-        const bottom = scrollViewport.getBoundingClientRect().bottom;
-        for (const row of stepsTbody.rows) {
-          if (row.classList.contains('step-vsizer') || row.classList.contains('step-vspacer')) continue;
-          const rect = row.getBoundingClientRect();
-          if (rect.top >= bottom || !rect.height) break;
-          if (rect.bottom > bottom) {
-            next = row;
-            break;
-          }
-        }
-      }
-      if (next === partialRow) return;
-      partialRow?.classList.remove('is-partial-first-page');
-      next?.classList.add('is-partial-first-page');
-      partialRow = next;
-    }
-
     function syncScrollHeaderState() {
-      if (scrollViewport) return syncFirstPage();
+      if (scrollViewport) return;
       const scrollTop = Math.max(0, stepsTablePane.scrollTop || 0);
       patchClasses(stepsTablePane, { 'is-scrolled': scrollTop > 0 });
       patchStyleVar(stepsTbody, '--step-scroll-top', scrollTop > 0 ? `${scrollTop}px` : null);
@@ -1845,10 +1820,7 @@ export const StepTableWidget = defineComponent({
         })
       : null;
     paneResizeObs?.observe(stepsTablePane);
-    if (scrollViewport) {
-      paneResizeObs?.observe(scrollViewport);
-      paneResizeObs?.observe(stepsThead);
-    }
+    if (scrollViewport) paneResizeObs?.observe(scrollViewport);
 
     let lastWindowDpr = Number(globalThis.window?.devicePixelRatio) || 1;
     let onWinZoomResize = null;

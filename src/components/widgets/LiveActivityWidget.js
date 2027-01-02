@@ -284,7 +284,6 @@ export const LiveActivityWidget = defineComponent({
     }
 
     function createLiveTaskCard(glass) {
-      const compact = glass && !showSessionExtras;
       const dotWrap = createActivityDot();
       const titleEl = h(interactive && !preview ? 'button' : 'strong', {
         ...(interactive && !preview ? { type: 'button' } : {}),
@@ -320,7 +319,7 @@ export const LiveActivityWidget = defineComponent({
           className: 'live-sub-toggle',
           hidden: true,
         },
-        [compact ? createSvgIcon('branch', { size: 12 }) : null, subToggleLabel, subToggleChevron]
+        [glass ? createSvgIcon('branch', { size: 12 }) : null, subToggleLabel, subToggleChevron]
       );
       const elapsedEl = h('span', {
         className: 'live-activity-elapsed text-mono',
@@ -357,23 +356,11 @@ export const LiveActivityWidget = defineComponent({
         hidden: true,
       }, [modelName, modelEffort]);
 
-      const mainRowEl = h('div', { className: 'live-task-main-row' }, compact
+      const mainRowEl = h('div', { className: 'live-task-main-row' }, glass
         ? [
             dotWrap,
-            h('div', { className: 'live-task-title-wrap' }, [titleEl, subToggleBtn]),
-            h('div', { className: 'live-task-meta' }, [mainPhase, mainDetail]),
-            elapsedEl,
-          ]
-        : glass
-        ? [
-            h('div', { className: 'live-info' }, [
-              h('div', { className: 'live-task-title-wrap' }, [
-                titleEl, mainDetail, hereTagEl,
-              ]),
-              subToggleBtn,
-              ...(metricsEl ? [metricsEl] : []),
-            ]),
-            h('span', { className: 'live-status' }, [dotWrap, mainPhase]),
+            h('div', { className: 'live-task-title-wrap' }, [titleEl, subToggleBtn, hereTagEl]),
+            h('div', { className: 'live-task-meta' }, [mainPhase, metricsEl, mainDetail]),
             elapsedEl,
           ]
         : [mainBadge, mainPhase, mainProgress, mainSep, mainDetail]);
@@ -583,6 +570,7 @@ export const LiveActivityWidget = defineComponent({
             };
           }
 
+          let metricsStr = '';
           if (showSessionExtras && refs.hereTagEl && refs.metricsEl) {
             const isHere =
               Boolean(hostRouteLower) &&
@@ -608,7 +596,7 @@ export const LiveActivityWidget = defineComponent({
             if (item.contextUsedPct != null && Number.isFinite(Number(item.contextUsedPct))) {
               metricParts.push(`${Math.round(Number(item.contextUsedPct))}%`);
             }
-            const metricsStr = metricParts.join(' · ');
+            metricsStr = metricParts.join(' · ');
             patchAttr(refs.metricsEl, 'hidden', !metricsStr);
             if (metricsStr) {
               patchText(refs.metricsEl, metricsStr);
@@ -639,7 +627,7 @@ export const LiveActivityWidget = defineComponent({
                     total: subCount,
                   });
             const countLabel = runSubCount > 0 ? `${runSubCount}/${subCount}` : String(subCount);
-            patchText(refs.subToggleLabel, glass && !showSessionExtras ? countLabel : toggleText);
+            patchText(refs.subToggleLabel, glass ? countLabel : toggleText);
             patchAttr(refs.subToggleBtn, 'aria-label', toggleText);
             syncSubToggle(refs.subToggleBtn, isExpanded);
             if (interactive) {
@@ -761,7 +749,7 @@ export const LiveActivityWidget = defineComponent({
           );
 
           patchText(refs.mainPhase, glass && act.waitingApproval ? t('live.approval') : mainLabel);
-          if (glass && !showSessionExtras) {
+          if (glass) {
             const routine = ['running', 'thinking', 'responding'].includes(act.actionKey);
             patchAttr(refs.mainPhase, 'hidden', !act.waitingApproval && routine);
           }
@@ -778,7 +766,7 @@ export const LiveActivityWidget = defineComponent({
               'is-waiting-children': act.actionKey === 'waiting_subagent',
             });
             patchAttr(refs.mainRowEl, 'title',
-              [convTitle, detailStr || t('fmt.unknownModel'), mainLabel].join(' · '));
+              [convTitle, detailStr || t('fmt.unknownModel'), mainLabel, metricsStr].filter(Boolean).join(' · '));
           }
 
           if (refs.mainSep) patchAttr(refs.mainSep, 'hidden', !detailStr);

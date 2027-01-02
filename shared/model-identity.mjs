@@ -8,13 +8,23 @@ export function effortTier(value) {
   return /^(?:minimal|xlow|low|medium|high|xhigh|max)$/.test(tier) ? tier : '';
 }
 
-// Preserve unrecognized namespaces, model variants, release dates and preview tags.
-// These names are for grouping and display only. Pricing uses the original ID.
+const KNOWN_MODEL_FAMILY = /^(?:gpt-\d|gemini-(?!.*orchestrator)|claude-(?:opus|sonnet|haiku|fable|mythos)-)/i;
+
+// Strip provider path segments only when the trailing segment is a known model family.
+// Preserve model variants, release dates, preview tags and unknown models.
+export function stripProviderPrefix(model) {
+  const raw = String(model || '').trim();
+  const slash = raw.lastIndexOf('/');
+  if (slash <= 0) return raw;
+  const tail = raw.slice(slash + 1);
+  return KNOWN_MODEL_FAMILY.test(tail) ? tail : raw;
+}
+
+// These names are for grouping and display only. Pricing uses stripProviderPrefix directly.
 export function modelParts(model) {
   const raw = String(model || '').trim() || '—';
-  let id = raw.replace(/^(?:auto\/|(?:codex|openai)\/(?=gpt-)|(?:google|antigravity)\/(?=gemini-)|anthropic\/(?=claude-))/i, '');
-  if (!/^(?:gpt-\d|gemini-(?!.*orchestrator)|claude-(?:opus|sonnet|haiku|fable|mythos)-)/i.test(id)
-      || id.includes('/')) return { name:raw };
+  let id = stripProviderPrefix(raw);
+  if (!KNOWN_MODEL_FAMILY.test(id) || id.includes('/')) return { name:raw };
   id = id.toLowerCase();
   // "codex-max" is a model, not a reasoning setting.
   const suffix = !id.endsWith('-codex-max') &&

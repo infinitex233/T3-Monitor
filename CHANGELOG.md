@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.1.5
+
+### 更新内容
+
+1. **减少明细首屏截字**　液态玻璃主题会按文字位置微调卡片留白，尽量让面板底边落在行间。面板高度和明细行高保持不变。
+2. **合并跨供应商的同款模型**　用量统计和导出会合并带不同供应商前缀的已识别模型。费用先按各自线路计算，优先采用已上报的金额。
+3. **统一多会话浮窗样式**　浮窗和实时面板使用相同的状态圆点和子代理展开按钮。等待确认时保留文字提示。
+4. **改进 Antigravity 上下文分类**　请求匹配时，按实际输入量校准偏高的分类估算，并将本轮已计入上下文的输出归入模型回复。
+
+### What's Changed
+
+1. **Fewer clipped rows on opening Live.** Liquid Glass adjusts card spacing to keep the bottom edge between lines of text. Panel and row heights stay the same.
+2. **Combined usage across providers.** Usage and exports group recognized models across provider prefixes. Costs are calculated per route, with reported amounts taking priority.
+3. **Consistent session controls.** The floating session list now uses the same status dots and subagent toggles as Live. Pending approvals keep their text labels.
+4. **More accurate Antigravity context breakdowns.** For matched requests, inflated category estimates scale down to the actual input count. Current output included in context counts toward the assistant's reply.
+
+[Full Changelog](https://github.com/infinitex233/T3-Monitor/compare/v0.1.4...v0.1.5)
+
 ## v0.1.4
 
 ### 更新内容

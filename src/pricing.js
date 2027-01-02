@@ -1,13 +1,23 @@
 import { computeStepCost, resolveModelInfo, resolvePricingAt, resolveStepPricing } from '../backend/model-pricing.mjs';
 import { MODEL_PRICING } from '../backend/pricing-catalog.mjs';
+import { stripProviderPrefix } from '../shared/model-identity.mjs';
 
-// Strip known routing prefixes only. A custom provider can set different rates.
-const catalogId = model => String(model || '').replace(/^(?:auto\/|codex\/(?=gpt-))/i, '');
+// Preserve built-in auto/codex routing lookups and strip provider prefixes for known families.
+const catalogId = model => stripProviderPrefix(
+  String(model || '').replace(/^(?:auto\/|codex\/(?=gpt-))/i, '')
+);
+
+// Resolve exact routed IDs before AGY can fall back to a placeholder's price.
+// Leave unknown slugs and orchestrator aliases to the native resolver.
+function nativeCatalogId(raw) {
+  const id = stripProviderPrefix(raw);
+  return id !== raw && MODEL_PRICING[id.toLowerCase()] ? id : raw;
+}
 
 export function identify(model, atMs, native) {
   const id = catalogId(model);
-  const info = resolveModelInfo(native?.modelKey || id, undefined, native?.apiProvider,
-    native?.modelDisplayName, native?.responseModel, atMs);
+  const info = resolveModelInfo(nativeCatalogId(native?.modelKey) || id, undefined, native?.apiProvider,
+    native?.modelDisplayName, nativeCatalogId(native?.responseModel), atMs);
   return { modelLabel:info.label || id, modelShort:info.shortName || id, modelUpstream:model,
     price:native ? info.pricing : MODEL_PRICING[id.toLowerCase()] };
 }

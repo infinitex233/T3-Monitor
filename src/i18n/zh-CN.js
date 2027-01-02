@@ -14,7 +14,7 @@ export const I18N_MESSAGES_ZH_CN = Object.freeze({
   'ovSummary.subtotal': '已计价小计 {amount}',
   'header.noHistory': '本地缺少可核验的请求明细',
   'header.legacyTurns': '{count}轮',
-  'ctx.localEstimate': '按本机记录估算分类，合计与实际输入 Token 数一致，缺失部分归入未分类',
+  'ctx.localEstimate': '根据本机记录估算输入分类，高估时按比例缩减，缺失部分归入未分类。本轮输出按实际用量计入模型回复。',
   'ctx.ch.files': '文件与附件',
   'ctx.ch.filesTitle': '按本机记录估算分类，合计与实际输入 Token 数一致，缺失部分归入未分类',
   'ctx.ch.memory': '项目记忆',
